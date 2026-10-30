@@ -65,6 +65,22 @@ name, job, color, icon, memory and chat history. Version 0.3: plan steps 1 to 8,
     behind a small `MCPConnection` protocol. It builds cleanly for macOS 14.
 - **Updates via Sparkle (prepared, not released).** App menu ▸ Check for Updates…. See
   "Updates (Sparkle)" below.
+- **Keeps working with the window closed (step 9).** Closing the window doesn't quit: a menu bar
+  item shows status (working / waiting for approval / unread / paused) with Pause All, Open Meeple
+  and Quit. Replies, tool loops and bot-to-bot tasks keep running. Unread dots appear whenever a bot
+  finishes while Meeple isn't in front.
+  - Notifications (Settings, **off by default**; macOS permission is asked only when you turn them
+    on) when a bot finishes a reply you asked for, needs approval, or needs you. They carry no message
+    text and have no buttons; clicking one just opens Meeple on that bot. Approval cards are answered
+    only on the card inside the app.
+  - Launch at login (Settings) via `SMAppService.mainApp`. Only enabled in the built `Meeple.app`;
+    under `swift run` the toggle is disabled with an explanation.
+  - Mac sleep: a reply that's talking to the model or running a tool stops with a visible "Your Mac
+    went to sleep…" message (a waiting teammate gets a clean failure); nothing new starts until wake.
+    Waiting approval cards keep their 2-minute deadline; on wake, overdue ones close as timed out
+    without running.
+  - Loop pauses are saved in `team/paused.json` and survive restarts until you resume the bot
+    (Resume All clears them too).
 - Everything else is saved as plain files (step 3):
 
 ```
@@ -75,6 +91,7 @@ name, job, color, icon, memory and chat history. Version 0.3: plan steps 1 to 8,
   bots/<bot-id>/memory.json     that bot's memory notes
   bots/<bot-id>/files/          files written by approved tools
   team/messages.jsonl           every bot-to-bot message (sender, receiver, task, text, time)
+  team/paused.json              bots paused by the loop check (until resumed)
   usage.json                    today's request and token count for the daily budget
   connectors.json               connectors: name, URL, on/off, allowed bots, cached tool list (no tokens)
   logs/connectors.log           one short line per connector call: connector, tool, ok/error (no arguments, no tokens)
@@ -148,7 +165,25 @@ took seconds.
   `MCPConnection.swift` (MCP client protocol, SDK-based client, deadlines), `Connectors.swift`
   (connector list, risk rules, permission, untrusted results, the tool wrapper).
 - `Sources/Meeple/` — SwiftUI views: app, sidebar, chat (with approval cards, hand-off and bot-message rows), team feed, memory sheet, bot editor sheet, settings, connectors, Check for Updates.
+  `BackgroundHost.swift` is the app's adapter for the core: app delegate (stay open), menu bar,
+  presence, sleep/wake, UserNotifications and SMAppService.
 - `Tests/MeepleCoreTests/` — unit tests (see TESTING.md).
+
+### The core/host seam (for a future helper process or server)
+
+`MeepleCore` (AppModel, ChatViewModel, TeamRouter, ConnectorManager, MeepleStorage, UsageMeter)
+imports no SwiftUI, AppKit, UserNotifications or ServiceManagement (a test enforces this) and never
+looks at windows. `Background.swift` defines everything it needs from a host:
+
+- **Adapters in:** `ChatProvider`, `SecretStore`, `Notifier`, `LoginItemService`, a data folder.
+- **Events in:** `setPresence(windowVisible:appActive:)`, `systemWillSleep()`, `systemDidWake()`,
+  plus user actions (send, approve/deny on a card, pause/resume, select).
+- **State out:** published bots, chats, `activity`, `isPaused`, `isAsleep`, and `Notifier.post`.
+
+To move the core into a helper process (or a server), run AppModel there with the same adapters and
+turn those calls and published state into IPC/HTTP; approvals must still come only from a user
+click in the UI, carried as an explicit approve/deny message for a specific card id. The separate
+helper isn't built yet: today the core lives in the app process, so quitting Meeple stops everything.
 
 ## Defaults chosen for the plan's open questions
 
@@ -158,7 +193,7 @@ took seconds.
 4. Signing: no paid Apple Developer account, and Meeple is just for the owner for now. The app is
    ad-hoc signed locally (`codesign --sign -`) and not signed or notarized for distribution.
    Private updates come through Sparkle with EdDSA-signed zips (prepared; no release yet).
-5. When bots run: only while the Mac is awake and the app is open.
+5. When bots run: while the Mac is awake and Meeple is running (window open or closed, menu bar item visible).
 6. Look: clean, simple native macOS look; plain text "Meeple" logo, no custom artwork yet.
 7. Roles: every bot is equal; no lead bot yet.
 
@@ -177,7 +212,17 @@ checksum-checked).
   xAI API. Tool-call streaming follows the OpenAI format, which xAI documents as compatible.
 - The approval timeout (2 minutes) and the tool-round cap (5) are fixed for now, not settings.
 - No markdown rendering in messages yet.
-- A loop pause is not saved, so restarting Meeple clears it. Hop/rate history is saved.
+- Hop/rate history and loop pauses are saved; Pause All is not (Meeple starts unpaused).
+- Quit (menu bar or ⌘Q) stops replies in flight immediately; there's no "work is running" warning yet.
+- Launch at login hasn't been switched on for real on this Mac (that changes live login items);
+  it's tested with a fake. It should work with ad-hoc signing, but macOS ties the login item to the
+  app's location and signature, so copy Meeple.app to /Applications first and re-toggle after
+  rebuilding or moving it. If macOS says it needs approval, allow it in System Settings ▸ General ▸
+  Login Items.
+- Notifications need the built, signed `.app` (not `swift run`); macOS may group or delay them.
+  The live UserNotifications and sleep/wake paths are tested only through fakes and simulated events.
+- If the Mac sleeps while a sender waits on a teammate that's waiting for approval, the sender stays
+  waiting until that card is answered or times out.
 - Token counts for the budget are estimates (characters ÷ 4), not the provider's bill.
 - If the receiving bot is busy answering you, the sender waits for it (up to 5 minutes).
 - The hop limit counts every hand-off in a task (depth and breadth), not just chain length.
@@ -196,6 +241,6 @@ checksum-checked).
 
 - Hosting the update feed and a first real release.
 - OAuth for connectors, MCP resources/prompts, and local (stdio) servers.
-- A background helper so routines can run when the window is closed.
+- A separate background helper process (the seam above), so work survives quitting the app.
 - Routines (scheduled jobs) and group rooms with several bots.
 - More providers behind `ChatProvider`.

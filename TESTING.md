@@ -6,7 +6,7 @@ Run everything:
 cd ~/Developer/Meeple && ./scripts/test.sh
 ```
 
-133 unit tests, all offline. No real API calls are made: streaming is tested with a mock
+146 unit tests, all offline. No real API calls are made: streaming is tested with a mock
 network layer (`MockURLProtocol`) and fake providers, and the API key uses an in-memory store.
 Test data goes to a temporary folder that is removed after each test.
 
@@ -24,6 +24,7 @@ Test data goes to a temporary folder that is removed after each test.
 | `PauseAllTests` (4) | stops every stream, refuses sends until Resume (including chats opened while paused), closes a waiting card without running it, blocks safe tools in the same round |
 | `TeamRouterTests` (16) | **routing and the one-reply flow** (hand-off line, receiver gets one labelled message, sender gets one wrapped reply), untrusted wrapping and tag neutralizing, tool offered only with teammates, **disallowed**, unknown and self targets, **Pause All** blocks the router, **hop limit** (and the notice in the origin chat), hop counting along a chain, reply-back refusal (no deadlock), **rate limit** per hour, **loop check** pauses both bots until resume, **daily budget** in router and chat, **persistence** of the log, old files still load, unique names, **feed grouping** by task, offline `ask` demo |
 | `ConnectorTests` (23) | against a **local fake MCP server** (`FakeMCPServer`, 127.0.0.1, random port) through the real SDK: **connect, list tools, call** (bearer header sent), tool errors; **read-only vs risky** rules (write words, camelCase, missing/false/destructive hints → risky); **per-bot permission** and on/off (tools hidden, calls refused, nothing reaches the server) in the manager and in AppModel; **token never in `connectors.json`, the log, any file under the data folder, errors or `lastError`**, and an echoed token is hidden; Remove deletes only its own Keychain item; URL rules and the GitHub preset (stored, never contacted); **HTTP 401/503 failures**, unreachable server, **timeouts** for slow calls and slow listing; result wrapping, tag neutralizing and truncation; dotted names ↔ `__` wire names, including streamed tool calls; **approval flow** (risky and unannotated tools wait for the card; approve runs once, deny never runs; read-only runs with no card and the model sees an untrusted block); refused for a bot that isn't allowed; **Pause All** blocks calls and refresh, closes a waiting connector card (late click ignored), and abandons a slow call in flight within a second |
+| `BackgroundTests` (13) | **window closed**: reply and tool loop finish after presence goes inactive, selected bot gets an unread dot that clears on reopen, menu bar activity counts (working, waiting, paused); **notifications**: off by default (old settings files too) and no permission asked, permission asked once on enable, posts only when Meeple isn't in front, no message text, refusal or no notifier keeps it off; **no approval from a notification** (clicking only selects the bot; the card stays pending until clicked in the app); **loop pause saved** across restarts until Resume / Resume All, dropped on bot delete; **sleep/wake (simulated)**: streaming stops with a visible message, no requests while asleep, works again after wake; a teammate task fails cleanly; approval cards keep their deadline and overdue ones expire on wake without running; **launch at login** controller with a fake (unavailable/notFound disabled, enable/disable, needs approval, errors, refresh); **core has no UI imports** |
 | `TeamApprovalTests` (4) | **approval isolation**: a risky tool asked for by the receiver shows a card only in the receiver's chat; the sender's text and the sender's `approve` can't run it, only a click in the receiver's chat can; deny; Pause All while waiting; a bot message is never sent to the model as a plain user message |
 
 ## Manual check (no key needed)
@@ -52,7 +53,18 @@ MEEPLE_FAKE_PROVIDER=1 MEEPLE_DATA_DIR=/tmp/meeple-play build/Meeple.app/Content
     Nothing listens there, so the row shows an error and no tools; `http://example.com` is refused (https only).
     Toggle it off/on, untick A, Remove. (Don't add the GitHub preset with a real token unless you mean to use it.)
 13. The app menu has Check for Updates…; it's greyed out when the build has no `.feed-url.txt`.
-14. Afterwards: `rm -rf /tmp/meeple-play`.
+14. Close the window (red button): Meeple stays running; the menu bar item shows status. Start a
+    reply in a bot first and close the window: reopen from the menu bar (Open Meeple) and the reply is
+    there with an unread dot on other bots. Pause All / Resume All work from the menu bar; Quit quits.
+15. Settings ▸ When the window is closed: turn notifications on (macOS asks once). Send a message,
+    switch to another app: a "Finished a reply." notification appears. `write file x` with Meeple in
+    the background shows "waiting for your approval"; clicking the notification only opens the bot,
+    the card still needs a click. Turn notifications off again.
+16. Launch at login: only try it with a copy in /Applications if you really want it (it changes your
+    login items); turn it off again afterwards. Under `swift run` the toggle is disabled.
+17. Sleep: start a long reply (fake provider), choose Apple menu ▸ Sleep, wake: the reply shows
+    "Your Mac went to sleep…" and new messages work.
+18. Afterwards: `rm -rf /tmp/meeple-play`.
 
 ## Manual check with a real key
 
