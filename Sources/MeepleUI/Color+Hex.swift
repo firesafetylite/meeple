@@ -48,15 +48,9 @@ public struct BotAvatar: View {
                 .accessibilityHidden(true)
         } else if awake == true {
             TimelineView(.animation) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                let m = BotMotion.pose(for: icon.body, at: t, awake: true)
-                MeepleIconView(icon: icon, color: fill, faceColor: face,
-                               lookOffset: LookAround.offset(at: t + m.phase),
-                               eyeOpenness: LookAround.eyeOpenness(at: t + m.phase))
+                let g = Gaze.sample(for: icon.body, at: context.date.timeIntervalSinceReferenceDate)
+                MeepleIconView(icon: icon, color: fill, faceColor: face, lookOffset: g.offset, eyeOpenness: g.openness)
                     .frame(width: size, height: size)
-                    .scaleEffect(x: m.scaleX, y: m.scaleY, anchor: .bottom)
-                    .rotationEffect(.degrees(m.rotation), anchor: m.anchor)
-                    .offset(x: m.dx * size, y: m.dy * size)
             }
             .accessibilityHidden(true)
         } else {
@@ -128,35 +122,50 @@ public struct StatusDot: View {
     }
 }
 
-/// Each kind of bot has its own way of moving: awake it is lively, asleep it only breathes in its own style.
-public enum BotMotion {
-    public struct Pose {
-        var scaleX: CGFloat = 1, scaleY: CGFloat = 1
-        var rotation: Double = 0
-        var dx: CGFloat = 0, dy: CGFloat = 0
-        var anchor: UnitPoint = .bottom
-        var phase: Double = 0
+/// Every kind of bot looks around in its own way while it works. Offsets are in the 48-unit drawing space.
+public enum Gaze {
+    typealias Key = (t: Double, x: Double, y: Double)
+
+    static func interpolate(_ keys: [Key], period: Double, at time: Double) -> CGSize {
+        let p = time.truncatingRemainder(dividingBy: period)
+        for i in 1..<keys.count where p <= keys[i].t {
+            let a = keys[i - 1], b = keys[i]
+            let f = b.t == a.t ? 1 : (p - a.t) / (b.t - a.t)
+            let e = f * f * (3 - 2 * f)
+            return CGSize(width: a.x + (b.x - a.x) * e, height: a.y + (b.y - a.y) * e)
+        }
+        return .zero
     }
 
-    public static func pose(for body: MeepleIcon.Body, at t: Double, awake: Bool) -> Pose {
-        let k: Double = awake ? 1 : 0.35   // sleeping is calmer
-        var p = Pose()
+    /// Eyes close briefly at the given moments (seconds into the period).
+    static func blink(period: Double, at time: Double, moments: [Double]) -> CGFloat {
+        let p = time.truncatingRemainder(dividingBy: period)
+        for m in moments where abs(p - m) < 0.1 { return CGFloat(abs(p - m) / 0.1) }
+        return 1
+    }
+
+    public static func sample(for body: MeepleIcon.Body, at t: Double) -> (offset: CGSize, openness: CGFloat) {
         switch body {
-        case .flower:   // sways like it is on a stem
-            p.rotation = 5 * k * sin(t * (awake ? 2.2 : 0.9)); p.anchor = .bottom; p.phase = 0
-        case .blob:     // squishes and bounces
-            let s = sin(t * (awake ? 4 : 1.3))
-            p.scaleX = 1 + 0.05 * k * s; p.scaleY = 1 - 0.07 * k * s; p.phase = 1.1
-        case .cloud:    // drifts side to side
-            p.dx = 0.05 * k * sin(t * (awake ? 1.6 : 0.6)); p.dy = -0.015 * k * sin(t * (awake ? 3.2 : 1.2)); p.phase = 2.3
-        case .star:     // pulses and twirls a little
-            let s = 1 + 0.06 * k * sin(t * (awake ? 3.4 : 1.1))
-            p.scaleX = s; p.scaleY = s; p.rotation = 4 * k * sin(t * (awake ? 1.3 : 0.5)); p.anchor = .center; p.phase = 3.4
-        case .ghost:    // floats up and down
-            p.dy = -0.06 * k * (sin(t * (awake ? 2.6 : 0.9)) + 1) / 2; p.phase = 4.5
-        case .bean:     // wobbles from side to side
-            p.rotation = 8 * k * sin(t * (awake ? 2.4 : 1.0)); p.anchor = .bottomLeading; p.phase = 5.6
+        case .flower:  // reading: scans along a line, then jumps back to the start of the next line
+            let keys: [Key] = [(0, -3, 1.2), (0.3, -3, 1.2), (1.8, 3, 1.2), (2.0, -3, 2.2), (2.3, -3, 2.2), (3.8, 3, 2.2), (4.0, -3, 1.2), (4.6, -3, 1.2)]
+            return (interpolate(keys, period: 4.6, at: t), blink(period: 4.6, at: t, moments: [4.3]))
+        case .blob:    // thinking: gazes up and to the side, holds, drifts across, comes back
+            let keys: [Key] = [(0, 0, 0), (0.7, 2.8, -2.6), (2.6, 2.8, -2.6), (3.4, -2.8, -2.4), (5.2, -2.8, -2.4), (6.0, 0, 0), (7.0, 0, 0)]
+            return (interpolate(keys, period: 7, at: t), blink(period: 7, at: t, moments: [3.0, 6.5]))
+        case .cloud:   // scanning: quick darts left and right with short stops
+            let keys: [Key] = [(0, 0, 0), (0.15, -3, 0), (0.7, -3, 0), (0.85, 3, 0), (1.5, 3, 0), (1.65, -1.5, 0.5), (2.1, -1.5, 0.5), (2.25, 0, 0), (3.2, 0, 0)]
+            return (interpolate(keys, period: 3.2, at: t), blink(period: 3.2, at: t, moments: [2.9]))
+        case .star:    // curious: eyes trace a slow circle
+            let period = 4.0
+            let a = t.truncatingRemainder(dividingBy: period) / period * 2 * .pi
+            return (CGSize(width: 2.8 * cos(a), height: 2.2 * sin(a)), blink(period: period, at: t, moments: [3.5]))
+        case .ghost:   // watchful: tiny quick glances, checking over each shoulder, with a double blink
+            let keys: [Key] = [(0, 0, 0), (0.1, -3, -0.3), (0.6, -3, -0.3), (0.7, 0, 0), (1.2, 0, 0), (1.3, 3, -0.3), (1.8, 3, -0.3), (1.9, 0, 0), (3.6, 0, 0)]
+            return (interpolate(keys, period: 3.6, at: t), blink(period: 3.6, at: t, moments: [2.8, 3.1]))
+        case .bean:    // daydreaming: a slow lazy figure eight
+            let period = 8.0
+            let a = t.truncatingRemainder(dividingBy: period) / period * 2 * .pi
+            return (CGSize(width: 3 * sin(a), height: 1.4 * sin(2 * a) + 0.4), blink(period: period, at: t, moments: [5.5]))
         }
-        return p
     }
 }
