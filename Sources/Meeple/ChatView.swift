@@ -320,17 +320,49 @@ struct NoticeRow: View {
     let message: ChatMessage
     let openThread: (UUID) -> Void
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
-            Text(message.content).textSelection(.enabled).lineLimit(3)
-            if let task = message.team?.taskID {
-                Button("View thread") { openThread(task) }
-                    .buttonStyle(.link)
-            }
+    /// "Handed off to test: “Hi…”" splits into a title and a quoted preview.
+    private var parts: (title: String, preview: String?) {
+        let text = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = text.range(of: ": ") {
+            let preview = String(text[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "“”\" ")).trimmingCharacters(in: .whitespaces)
+            return (String(text[..<r.lowerBound]), preview.isEmpty ? nil : preview)
         }
-        .font(.system(size: 12))
-        .foregroundStyle(MeepleTheme.muted)
+        return (text, nil)
+    }
+
+    var body: some View {
+        let (title, preview) = parts
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(title, systemImage: "arrow.triangle.branch")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(MeepleTheme.text.opacity(0.75))
+                if let preview {
+                    Text(preview)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(MeepleTheme.text.opacity(0.65))
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .textSelection(.enabled)
+                }
+                if let task = message.team?.taskID {
+                    Button { openThread(task) } label: {
+                        Text("View thread")
+                            .underline()
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(MeepleTheme.text)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
+            .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+            Spacer(minLength: 50)
+        }
     }
 }
 
