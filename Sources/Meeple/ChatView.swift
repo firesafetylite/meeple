@@ -3,6 +3,7 @@ import MeepleCore
 
 struct ChatView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var ui: UIState
     @ObservedObject var chat: ChatViewModel
 
     var body: some View {
@@ -12,6 +13,7 @@ struct ChatView: View {
             if !model.hasAPIKey && ProcessInfo.processInfo.environment["MEEPLE_FAKE_PROVIDER"] != "1" {
                 apiKeyBanner
             }
+            if model.isPaused { pausedBanner }
             messagesList
             Divider()
             composer
@@ -28,6 +30,10 @@ struct ChatView: View {
                 }
             }
             Spacer()
+            Button { ui.memoryFor = BotRef(id: chat.bot.id) } label: {
+                Label("Memory (\(chat.memory.notes.count))", systemImage: "brain")
+            }
+            .help("See and edit what \(chat.bot.name) remembers")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -45,6 +51,18 @@ struct ChatView: View {
         .background(Color.yellow.opacity(0.18))
     }
 
+    private var pausedBanner: some View {
+        HStack {
+            Image(systemName: "pause.circle.fill")
+            Text("Meeple is paused. Nothing streams and no tools run.")
+            Spacer()
+            Button("Resume All") { model.resumeAll() }
+        }
+        .font(.callout)
+        .padding(10)
+        .background(Color.orange.opacity(0.18))
+    }
+
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -56,8 +74,16 @@ struct ChatView: View {
                             .padding(.top, 40)
                     }
                     ForEach(chat.messages) { message in
-                        MessageBubble(message: message, tint: Color(hex: chat.bot.colorHex))
-                            .id(message.id)
+                        Group {
+                            if message.kind == .approval {
+                                ApprovalCard(message: message, chat: chat)
+                            } else if message.role == .tool {
+                                ToolResultRow(message: message)
+                            } else {
+                                MessageBubble(message: message, tint: Color(hex: chat.bot.colorHex))
+                            }
+                        }
+                        .id(message.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -79,6 +105,7 @@ struct ChatView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.3)))
                 .onSubmit { chat.send() }
+                .disabled(model.isPaused)
             if chat.isStreaming {
                 Button { chat.stop() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
                     .buttonStyle(.plain)
@@ -87,7 +114,7 @@ struct ChatView: View {
                 Button { chat.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(model.isPaused || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help("Send (Return)")
             }
         }
@@ -102,18 +129,83 @@ struct MessageBubble: View {
     var body: some View {
         HStack {
             if message.role == .user { Spacer(minLength: 60) }
+            VStack(alignment: .leading, spacing: 4) {
+                if !message.content.isEmpty || message.toolCalls == nil {
+                    bubble
+                }
+                if let calls = message.toolCalls, !calls.isEmpty {
+                    Label("Asked to use: " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if message.role != .user { Spacer(minLength: 60) }
+        }
+    }
+
+    private var bubble: some View {
             Text(message.content.isEmpty ? "…" : message.content)
                 .textSelection(.enabled)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 12).fill(background))
                 .foregroundStyle(message.isError ? Color.red : Color.primary)
-            if message.role != .user { Spacer(minLength: 60) }
-        }
     }
 
     private var background: Color {
         if message.isError { return Color.red.opacity(0.1) }
         return message.role == .user ? tint.opacity(0.22) : Color.secondary.opacity(0.12)
+    }
+}
+
+/// A tool's result, shown small and quiet.
+struct ToolResultRow: View {
+    let message: ChatMessage
+
+    var body: some View {
+        Label {
+            Text("\(message.toolName ?? "tool"): \(message.content)")
+                .textSelection(.enabled)
+                .lineLimit(4)
+        } icon: {
+            Image(systemName: "gearshape")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 4)
+    }
+}
+
+/// Asks the user before a risky tool runs. Only these buttons can approve; nothing the model or
+/// a bot writes can.
+struct ApprovalCard: View {
+    let message: ChatMessage
+    @ObservedObject var chat: ChatViewModel
+
+    var body: some View {
+        let info = message.approval
+        let pending = info?.status == .pending && chat.pendingApprovalIDs.contains(message.id)
+        VStack(alignment: .leading, spacing: 8) {
+            Label("\(chat.bot.name) wants to use “\(info?.toolName ?? "a tool")”", systemImage: "hand.raised.fill")
+                .font(.headline)
+            Text(info?.summary ?? "")
+                .font(.callout)
+                .textSelection(.enabled)
+            if pending {
+                HStack {
+                    Button("Deny", role: .cancel) { chat.deny(message.id) }
+                    Button("Approve") { chat.approve(message.id) }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                Text(info?.status.label ?? "")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(info?.status == .approved ? Color.green : Color.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(pending ? 0.16 : 0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.5)))
     }
 }

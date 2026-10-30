@@ -28,6 +28,16 @@ struct MeepleApp: App {
                 Button("New Bot…") { ui.editor = .create }
                     .keyboardShortcut("n", modifiers: .command)
             }
+            CommandMenu("Bots") {
+                Button(model.isPaused ? "Resume All" : "Pause All") {
+                    if model.isPaused { model.resumeAll() } else { model.pauseAll() }
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                Button("Memory…") {
+                    if let id = model.selectedBotID { ui.memoryFor = BotRef(id: id) }
+                }
+                .disabled(model.selectedBotID == nil)
+            }
         }
 
         Settings {
@@ -55,4 +65,10 @@ final class UIState: ObservableObject {
     @Published var renaming: UUID?
     @Published var renameText = ""
     @Published var confirmingDelete: UUID?
+    /// The bot whose Memory sheet is open.
+    @Published var memoryFor: BotRef?
+}
+
+struct BotRef: Identifiable, Equatable {
+    let id: UUID
 }

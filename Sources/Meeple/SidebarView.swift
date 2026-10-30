@@ -17,6 +17,7 @@ struct SidebarView: View {
                                 ui.renaming = bot.id
                             }
                             Button("Edit…") { ui.editor = .edit(bot.id) }
+                            Button("Memory…") { ui.memoryFor = BotRef(id: bot.id) }
                             Divider()
                             Button("Delete…", role: .destructive) { ui.confirmingDelete = bot.id }
                         }
@@ -31,6 +32,15 @@ struct SidebarView: View {
             }
         }
         .toolbar {
+            ToolbarItem {
+                Button {
+                    if model.isPaused { model.resumeAll() } else { model.pauseAll() }
+                } label: {
+                    Label(model.isPaused ? "Resume All" : "Pause All",
+                          systemImage: model.isPaused ? "play.circle" : "pause.circle")
+                }
+                .help(model.isPaused ? "Resume all bots (⇧⌘P)" : "Pause All: stop every reply and block tools (⇧⌘P)")
+            }
             ToolbarItem {
                 Button { ui.editor = .create } label: {
                     Label("New Bot", systemImage: "plus")

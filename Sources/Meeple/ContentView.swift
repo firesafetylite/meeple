@@ -17,6 +17,11 @@ struct ContentView: View {
                 EmptyStateView()
             }
         }
+        .sheet(item: $ui.memoryFor) { ref in
+            if let bot = model.bot(ref.id), let memory = model.memory(for: ref.id) {
+                MemoryView(bot: bot, memory: memory)
+            }
+        }
         .sheet(item: $ui.editor) { editor in
             BotEditorSheet(editor: editor)
                 .environmentObject(model)
@@ -42,7 +47,7 @@ struct ContentView: View {
                 set: { if !$0 { ui.confirmingDelete = nil } }),
             titleVisibility: .visible
         ) {
-            Button("Delete Bot and Its Chat", role: .destructive) {
+            Button("Delete Bot, Chat and Memory", role: .destructive) {
                 if let id = ui.confirmingDelete {
                     do { try model.deleteBot(id: id) }
                     catch { model.errorMessage = error.localizedDescription }
@@ -51,7 +56,7 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) { ui.confirmingDelete = nil }
         } message: {
-            Text("This removes the bot and its whole chat history from this Mac. It can't be undone.")
+            Text("This removes the bot, its whole chat history, its memory and its files from this Mac. It can't be undone.")
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { model.errorMessage != nil },
