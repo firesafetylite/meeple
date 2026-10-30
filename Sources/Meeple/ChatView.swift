@@ -106,35 +106,41 @@ struct ChatView: View {
         }
     }
 
-    /// A conversation with more than one exchange between two bots in the same task becomes one "N messages with A and B" line.
+    /// Back-and-forth with one bot (two or more hand-offs in a row, even across separate tasks) becomes one
+    /// "N messages with A and B" line. The bot's own comments between the hand-offs fold into it; its last
+    /// comment after the final hand-off stays visible. A single hand-off and its reply is left as it is.
     static func collapseConversations(_ messages: [ChatMessage]) -> [ChatItem] {
         var items: [ChatItem] = []
-        var run: [ChatMessage] = []
-        var runTask: UUID?
+        var run: [ChatMessage] = []        // rows that belong to the conversation (including folded comments)
+        var pending: [ChatMessage] = []    // the bot's comments since the last hand-off row
+        var count = 0                       // bot-to-bot messages only
+        var requests = 0
         var runOther: String?
+        var lastTask: UUID?
 
         func flush() {
-            // A single hand-off and its reply stays as it is; only a real back-and-forth collapses.
-            let requests = run.filter { ($0.kind == .notice && $0.team != nil) || $0.isFromBot }.count
-            if requests >= 2, let task = runTask, let other = runOther {
-                items.append(.collapsed(CollapsedConversation(id: run[0].id, taskID: task, otherName: other,
-                                                              count: run.count, date: run[0].date)))
+            if requests >= 2, let other = runOther, let task = lastTask, let first = run.first {
+                items.append(.collapsed(CollapsedConversation(id: first.id, taskID: task, otherName: other,
+                                                              count: count, date: first.date)))
             } else {
                 items.append(contentsOf: run.map { .message($0) })
             }
-            run = []; runTask = nil; runOther = nil
+            items.append(contentsOf: pending.map { .message($0) })
+            run = []; pending = []; count = 0; requests = 0; runOther = nil; lastTask = nil
         }
 
         for m in messages {
-            let teamRow = (m.kind == .notice && m.team != nil) || m.isFromBot
-            if teamRow, let team = m.team {
-                if runTask != nil && runTask != team.taskID { flush() }
-                runTask = team.taskID; runOther = team.otherBotName
-                run.append(m)
-            } else if !run.isEmpty, m.role == .tool, m.toolName == "message_bot" {
-                run.append(m)
-            } else if !run.isEmpty, run.last?.isFromBot == true, m.role == .assistant, m.kind == .text, !m.isError {
-                run.append(m)   // this bot's own answer to the incoming message
+            if (m.kind == .notice && m.team != nil) || m.isFromBot, let team = m.team {
+                if let other = runOther, other.caseInsensitiveCompare(team.otherBotName) != .orderedSame { flush() }
+                run.append(contentsOf: pending); pending = []
+                runOther = team.otherBotName; lastTask = team.taskID
+                run.append(m); count += 1; requests += 1
+            } else if !run.isEmpty, pending.isEmpty, m.role == .tool, m.toolName == "message_bot" {
+                run.append(m); count += 1
+            } else if !run.isEmpty, pending.isEmpty, run.last?.isFromBot == true, m.role == .assistant, m.kind == .text, !m.isError {
+                run.append(m); count += 1   // this bot's own answer to the incoming message
+            } else if !run.isEmpty, m.role == .assistant, m.kind == .text, !m.isError {
+                pending.append(m)
             } else {
                 flush()
                 items.append(.message(m))
