@@ -8,28 +8,28 @@ final class SSEParserTests: XCTestCase {
     }
 
     func testDeltaLine() throws {
-        XCTAssertEqual(try SSEParser.parseLine(chunk("Hello")), .delta("Hello"))
+        XCTAssertEqual(try SSEParser.parseLine(chunk("Hello")), [.delta("Hello")])
     }
 
     func testDoneLine() throws {
-        XCTAssertEqual(try SSEParser.parseLine("data: [DONE]"), .done)
-        XCTAssertEqual(try SSEParser.parseLine("data:[DONE]"), .done)
+        XCTAssertEqual(try SSEParser.parseLine("data: [DONE]"), [.done])
+        XCTAssertEqual(try SSEParser.parseLine("data:[DONE]"), [.done])
     }
 
     func testIgnoredLines() throws {
-        XCTAssertNil(try SSEParser.parseLine(""))
-        XCTAssertNil(try SSEParser.parseLine(": keep-alive"))
-        XCTAssertNil(try SSEParser.parseLine("event: message"))
-        XCTAssertNil(try SSEParser.parseLine(#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#))
-        XCTAssertNil(try SSEParser.parseLine(#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#))
+        XCTAssertEqual(try SSEParser.parseLine(""), [])
+        XCTAssertEqual(try SSEParser.parseLine(": keep-alive"), [])
+        XCTAssertEqual(try SSEParser.parseLine("event: message"), [])
+        XCTAssertEqual(try SSEParser.parseLine(#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#), [])
+        XCTAssertEqual(try SSEParser.parseLine(#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#), [])
     }
 
     func testCarriageReturnAndNoSpace() throws {
-        XCTAssertEqual(try SSEParser.parseLine(#"data:{"choices":[{"delta":{"content":"a"}}]}"# + "\r"), .delta("a"))
+        XCTAssertEqual(try SSEParser.parseLine(#"data:{"choices":[{"delta":{"content":"a"}}]}"# + "\r"), [.delta("a")])
     }
 
     func testUnicodeAndNewlinesInContent() throws {
-        XCTAssertEqual(try SSEParser.parseLine(chunk("héllo 👋\nnext")), .delta("héllo 👋\nnext"))
+        XCTAssertEqual(try SSEParser.parseLine(chunk("héllo 👋\nnext")), [.delta("héllo 👋\nnext")])
     }
 
     func testErrorPayloadThrows() {

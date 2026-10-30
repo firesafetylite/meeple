@@ -28,11 +28,17 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var settings: AppSettings
     @Published public private(set) var hasAPIKey = false
     @Published public var errorMessage: String?
+    /// Pause All: no chat streams and no tool runs until Resume. Not saved; Meeple starts unpaused.
+    @Published public private(set) var isPaused = false
 
     public let storage: MeepleStorage
     public let secrets: SecretStore
     private let makeProvider: (AppSettings, SecretStore) -> ChatProvider
     private var chats: [UUID: ChatViewModel] = [:]
+    private var memories: [UUID: BotMemory] = [:]
+    /// Used for new chats; tests shorten these.
+    public var approvalTimeout: Duration = .seconds(120)
+    public var maxToolRounds = 5
 
     public init(storage: MeepleStorage, secrets: SecretStore,
                 makeProvider: ((AppSettings, SecretStore) -> ChatProvider)? = nil) {
@@ -66,10 +72,38 @@ public final class AppModel: ObservableObject {
     public func chat(for id: UUID) -> ChatViewModel? {
         if let existing = chats[id] { return existing }
         guard let bot = bot(id) else { return nil }
-        let vm = ChatViewModel(bot: bot, storage: storage, provider: makeProvider(settings, secrets), model: settings.model)
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: makeProvider(settings, secrets),
+                               model: settings.model, memory: memory(for: id))
+        vm.approvalTimeout = approvalTimeout
+        vm.maxToolRounds = maxToolRounds
+        if isPaused { vm.pause() }
         vm.onReplyFinished = { [weak self] botID in self?.replyFinished(botID: botID) }
+        vm.onNeedsAttention = { [weak self] botID in self?.replyFinished(botID: botID) }
         chats[id] = vm
         return vm
+    }
+
+    /// A bot's memory notes, loaded on first use.
+    public func memory(for id: UUID) -> BotMemory? {
+        if let existing = memories[id] { return existing }
+        guard bot(id) != nil else { return nil }
+        let memory = BotMemory(botID: id, storage: storage)
+        memories[id] = memory
+        return memory
+    }
+
+    // MARK: Pause All
+
+    /// Stops every reply now, closes waiting approval cards (their tools don't run) and blocks
+    /// new replies and tool runs until `resumeAll()`.
+    public func pauseAll() {
+        isPaused = true
+        for vm in chats.values { vm.pause() }
+    }
+
+    public func resumeAll() {
+        isPaused = false
+        for vm in chats.values { vm.resume() }
     }
 
     // MARK: Bots
@@ -111,6 +145,7 @@ public final class AppModel: ObservableObject {
         chats[id]?.stop()
         try storage.deleteBot(id: id)
         chats[id] = nil
+        memories[id] = nil
         bots.remove(at: index)
         if selectedBotID == id {
             let next = bots.indices.contains(index) ? bots[index] : bots.last

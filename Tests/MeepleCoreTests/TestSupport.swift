@@ -12,18 +12,88 @@ func makeTempRoot() throws -> URL {
 final class RecordingProvider: ChatProvider, @unchecked Sendable {
     let id = "recording"
     private let lock = NSLock()
-    private var _calls: [[ChatMessage]] = []
-    var calls: [[ChatMessage]] { lock.withLock { _calls } }
+    private var _requests: [ChatRequest] = []
+    var requests: [ChatRequest] { lock.withLock { _requests } }
+    var calls: [[ChatMessage]] { requests.map(\.messages) }
     let inner: FakeChatProvider
 
     init(pieces: [String] = ["Hel", "lo", "!"], delay: Duration = .zero, failWith: ProviderError? = nil) {
         inner = FakeChatProvider(pieces: pieces, delay: delay, failWith: failWith)
     }
 
-    func streamReply(messages: [ChatMessage], model: String) -> AsyncThrowingStream<String, Error> {
-        lock.withLock { _calls.append(messages) }
-        return inner.streamReply(messages: messages, model: model)
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
+        lock.withLock { _requests.append(request) }
+        return inner.stream(request)
     }
+}
+
+/// Plays one scripted round per request (text and/or tool calls), then a plain final answer.
+final class ScriptedProvider: ChatProvider, @unchecked Sendable {
+    let id = "scripted"
+    private let lock = NSLock()
+    private var _requests: [ChatRequest] = []
+    var requests: [ChatRequest] { lock.withLock { _requests } }
+    let rounds: [[StreamEvent]]
+    let final: [StreamEvent]
+    let delay: Duration
+
+    init(rounds: [[StreamEvent]], final: [StreamEvent] = [.text("Done.")], delay: Duration = .zero) {
+        self.rounds = rounds
+        self.final = final
+        self.delay = delay
+    }
+
+    /// The model keeps asking for the same tool forever.
+    static func endless(_ name: String, arguments: String = "{}") -> ScriptedProvider {
+        let rounds = (0..<50).map { n in [StreamEvent.toolCalls([ToolCall(id: "loop\(n)", name: name, arguments: arguments)])] }
+        return ScriptedProvider(rounds: rounds)
+    }
+
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
+        let n = lock.withLock { () -> Int in _requests.append(request); return _requests.count - 1 }
+        let events = n < rounds.count ? rounds[n] : final
+        let delay = delay
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for event in events {
+                        if delay > .zero { try await Task.sleep(for: delay) }
+                        try Task.checkCancellation()
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// A risky tool that counts how often it really ran.
+@MainActor
+final class SpyRiskyTool: MeepleTool {
+    var runs = 0
+    let definition = ToolDefinition(name: "spy_risky", description: "test", parameters: .objectSchema([:], required: []), risk: .risky)
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        runs += 1
+        return "spy ran"
+    }
+}
+
+func call(_ name: String, _ arguments: String = "{}", id: String = UUID().uuidString) -> StreamEvent {
+    .toolCalls([ToolCall(id: id, name: name, arguments: arguments)])
+}
+
+/// Polls until a condition holds (or fails after ~2 s).
+@MainActor
+func waitUntil(_ timeout: Duration = .seconds(2), _ condition: () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let end = clock.now + timeout
+    while clock.now < end {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condition()
 }
 
 /// Stands in for the network so streaming is tested with no real API call.

@@ -41,7 +41,7 @@ final class ChatViewModelTests: XCTestCase {
         await vm.waitForReply()
         let sent = try XCTUnwrap(provider.calls.last)
         XCTAssertEqual(sent.map(\.role), [.system, .user, .assistant, .user])
-        XCTAssertEqual(sent[0].content, bot.systemPrompt)
+        XCTAssertEqual(sent[0].content, vm.systemPrompt)
         XCTAssertEqual(sent.map(\.content).suffix(3), ["one", "ok", "two"])
     }
 

@@ -1,0 +1,189 @@
+import Foundation
+
+public enum ToolRisk: String, Codable, Sendable {
+    /// Runs without asking (reads the clock, edits the bot's own memory).
+    case safe
+    /// Always needs the user to click Approve on a card in the chat first.
+    case risky
+}
+
+public struct ToolDefinition: Equatable, Sendable {
+    public var name: String
+    public var description: String
+    /// JSON schema for the arguments.
+    public var parameters: JSONValue
+    public var risk: ToolRisk
+
+    public init(name: String, description: String, parameters: JSONValue, risk: ToolRisk) {
+        self.name = name
+        self.description = description
+        self.parameters = parameters
+        self.risk = risk
+    }
+}
+
+public enum ToolError: LocalizedError, Equatable {
+    case missingArgument(String)
+    case invalid(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .missingArgument(let name): return "Missing argument \"\(name)\"."
+        case .invalid(let message): return message
+        }
+    }
+}
+
+/// What a tool may touch: only the bot it runs for.
+@MainActor
+public struct ToolContext {
+    public let botID: UUID
+    public let memory: BotMemory
+    /// The only folder file-writing tools may write into (inside the bot's own folder).
+    public let filesFolder: URL
+    public var now: () -> Date = { Date() }
+    public var timeZone: TimeZone = .current
+
+    public init(botID: UUID, memory: BotMemory, filesFolder: URL) {
+        self.botID = botID
+        self.memory = memory
+        self.filesFolder = filesFolder
+    }
+}
+
+@MainActor
+public protocol MeepleTool {
+    var definition: ToolDefinition { get }
+    /// Plain description for the approval card.
+    func summary(for arguments: JSONValue) -> String
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> String
+}
+
+extension MeepleTool {
+    public func summary(for arguments: JSONValue) -> String {
+        "\(definition.name) \(arguments.jsonString)"
+    }
+
+    func requiredString(_ arguments: JSONValue, _ key: String) throws -> String {
+        guard let value = arguments[key]?.stringValue,
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ToolError.missingArgument(key)
+        }
+        return value
+    }
+}
+
+@MainActor
+public struct ToolRegistry {
+    public var tools: [any MeepleTool]
+
+    public init(_ tools: [any MeepleTool]) { self.tools = tools }
+
+    public static func standard() -> ToolRegistry {
+        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool()])
+    }
+
+    public static var none: ToolRegistry { ToolRegistry([]) }
+
+    public var definitions: [ToolDefinition] { tools.map(\.definition) }
+
+    public func tool(named name: String) -> (any MeepleTool)? {
+        tools.first { $0.definition.name == name }
+    }
+}
+
+// MARK: Built-in tools
+
+public struct RememberTool: MeepleTool {
+    public init() {}
+    public let definition = ToolDefinition(
+        name: "remember",
+        description: "Save one short, lasting fact or preference to your memory so you still know it in later chats.",
+        parameters: .objectSchema(["text": "The note to remember, one short sentence."], required: ["text"]),
+        risk: .safe)
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let note = try context.memory.add(try requiredString(arguments, "text"), source: .bot)
+        return "Saved to memory as [\(note.shortID)]."
+    }
+}
+
+public struct ForgetTool: MeepleTool {
+    public init() {}
+    public let definition = ToolDefinition(
+        name: "forget",
+        description: "Remove one note from your memory. Pass the note id shown in brackets, or the note's exact text.",
+        parameters: .objectSchema(["note": "The note id (e.g. 1a2b3c4d) or its exact text."], required: ["note"]),
+        risk: .safe)
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let key = try requiredString(arguments, "note")
+        guard let note = context.memory.note(matching: key) else { return "No memory note matches \"\(key)\"; nothing removed." }
+        try context.memory.remove(id: note.id)
+        return "Removed [\(note.shortID)] from memory."
+    }
+}
+
+public struct CurrentTimeTool: MeepleTool {
+    public init() {}
+    public let definition = ToolDefinition(
+        name: "get_current_time",
+        description: "Get the current date, time and time zone on the user's Mac.",
+        parameters: .objectSchema([:], required: []),
+        risk: .safe)
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let now = context.now()
+        var style = Date.FormatStyle(date: .complete, time: .standard)
+        style.timeZone = context.timeZone
+        let iso = Date.ISO8601FormatStyle(timeZone: context.timeZone).format(now)
+        return "\(now.formatted(style)) (\(context.timeZone.identifier), \(iso))"
+    }
+}
+
+/// Demo risky tool: writes a text file, but only inside this bot's own `files` folder.
+public struct WriteNoteFileTool: MeepleTool {
+    public static let maxCharacters = 20_000
+
+    public init() {}
+    public let definition = ToolDefinition(
+        name: "write_note_file",
+        description: "Write a plain text file into this bot's own Meeple folder. Needs the user's approval.",
+        parameters: .objectSchema(["filename": "A short file name, letters and numbers only.",
+                                   "text": "The text to write."], required: ["filename", "text"]),
+        risk: .risky)
+
+    /// Letters, digits, spaces, dashes and underscores only; always ends in .txt.
+    public static func safeFileName(_ raw: String) -> String {
+        var base = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if base.lowercased().hasSuffix(".txt") { base = String(base.dropLast(4)) }
+        let allowed = base.unicodeScalars.filter {
+            CharacterSet.alphanumerics.contains($0) || $0 == " " || $0 == "-" || $0 == "_"
+        }
+        var name = String(String.UnicodeScalarView(allowed)).trimmingCharacters(in: .whitespaces)
+        if name.count > 60 { name = String(name.prefix(60)) }
+        if name.isEmpty { name = "note" }
+        return name + ".txt"
+    }
+
+    public func summary(for arguments: JSONValue) -> String {
+        let name = Self.safeFileName(arguments["filename"]?.stringValue ?? "")
+        let text = arguments["text"]?.stringValue ?? ""
+        let preview = text.count > 200 ? String(text.prefix(200)) + "…" : text
+        return "Write the file “\(name)” (\(text.count) characters) in this bot's Meeple folder:\n\(preview)"
+    }
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let text = arguments["text"]?.stringValue ?? ""
+        guard text.count <= Self.maxCharacters else { throw ToolError.invalid("Text is too long (max \(Self.maxCharacters) characters).") }
+        let name = Self.safeFileName(try requiredString(arguments, "filename"))
+        let folder = context.filesFolder.standardizedFileURL
+        let file = folder.appendingPathComponent(name).standardizedFileURL
+        guard file.deletingLastPathComponent().path == folder.path else {
+            throw ToolError.invalid("Refusing to write outside the bot's folder.")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file, options: .atomic)
+        return "Saved \(name) (\(text.count) characters) in this bot's files folder."
+    }
+}

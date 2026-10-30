@@ -20,15 +20,34 @@ public enum ProviderError: LocalizedError, Equatable {
     }
 }
 
+/// What a chat provider is asked for: the conversation (system prompt first), the model, and
+/// the tools the model may call.
+public struct ChatRequest: Sendable {
+    public var messages: [ChatMessage]
+    public var model: String
+    public var tools: [ToolDefinition]
+
+    public init(messages: [ChatMessage], model: String, tools: [ToolDefinition] = []) {
+        self.messages = messages
+        self.model = model
+        self.tools = tools
+    }
+}
+
+/// What comes back while a reply streams. Tool calls are delivered whole, once they're complete.
+public enum StreamEvent: Equatable, Sendable {
+    case text(String)
+    case toolCalls([ToolCall])
+}
+
 /// Anything that can stream a chat reply. xAI is the first; others (OpenAI, Anthropic, local
 /// models) plug in behind this protocol later.
 public protocol ChatProvider: Sendable {
     var id: String { get }
-    /// Streams the reply as text pieces. `messages` already includes the system prompt first.
-    func streamReply(messages: [ChatMessage], model: String) -> AsyncThrowingStream<String, Error>
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error>
 }
 
-/// Any OpenAI-compatible `/chat/completions` endpoint with streaming (xAI Grok by default).
+/// Any OpenAI-compatible `/chat/completions` endpoint with streaming and tool calls (xAI Grok by default).
 public struct OpenAICompatibleProvider: ChatProvider {
     public let id: String
     public let baseURL: String
@@ -43,7 +62,24 @@ public struct OpenAICompatibleProvider: ChatProvider {
         self.apiKey = apiKey
     }
 
-    public func makeRequest(messages: [ChatMessage], model: String, key: String) throws -> URLRequest {
+    public static func wireMessage(_ m: ChatMessage) -> JSONValue {
+        var o: [String: JSONValue] = ["role": .string(m.role.rawValue), "content": .string(m.content)]
+        if let calls = m.toolCalls, !calls.isEmpty {
+            o["tool_calls"] = .array(calls.map { call in
+                ["id": .string(call.id), "type": "function",
+                 "function": ["name": .string(call.name), "arguments": .string(call.arguments)]]
+            })
+        }
+        if m.role == .tool, let id = m.toolCallID { o["tool_call_id"] = .string(id) }
+        return .object(o)
+    }
+
+    public static func wireTool(_ t: ToolDefinition) -> JSONValue {
+        ["type": "function",
+         "function": ["name": .string(t.name), "description": .string(t.description), "parameters": t.parameters]]
+    }
+
+    public func makeRequest(_ chat: ChatRequest, key: String) throws -> URLRequest {
         let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http", url.host != nil else {
@@ -56,20 +92,24 @@ public struct OpenAICompatibleProvider: ChatProvider {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        let body = RequestBody(model: model, stream: true,
-                               messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) })
-        request.httpBody = try JSONEncoder().encode(body)
+        var body: [String: JSONValue] = [
+            "model": .string(chat.model),
+            "stream": true,
+            "messages": .array(chat.messages.map(Self.wireMessage)),
+        ]
+        if !chat.tools.isEmpty { body["tools"] = .array(chat.tools.map(Self.wireTool)) }
+        request.httpBody = try JSONEncoder().encode(JSONValue.object(body))
         return request
     }
 
-    public func streamReply(messages: [ChatMessage], model: String) -> AsyncThrowingStream<String, Error> {
+    public func stream(_ chat: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     guard let key = try apiKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
                         throw ProviderError.missingAPIKey
                     }
-                    let request = try makeRequest(messages: messages, model: model, key: key)
+                    let request = try makeRequest(chat, key: key)
                     let (bytes, response) = try await session.bytes(for: request)
                     guard let http = response as? HTTPURLResponse else {
                         throw ProviderError.badResponse("The AI service sent an unexpected response.")
@@ -84,28 +124,52 @@ public struct OpenAICompatibleProvider: ChatProvider {
                     }
                     var parser = SSEParser()
                     var lineBuffer = Data()
+                    var partial: [Int: (id: String, name: String, arguments: String)] = [:]
+
+                    func flushToolCalls() {
+                        guard !partial.isEmpty else { return }
+                        let calls = partial.keys.sorted().map { index -> ToolCall in
+                            let p = partial[index]!
+                            return ToolCall(id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name, arguments: p.arguments)
+                        }
+                        partial = [:]
+                        continuation.yield(.toolCalls(calls))
+                    }
+                    /// Returns true at `[DONE]`.
                     func handle(_ events: [SSEParser.Event]) -> Bool {
                         for event in events {
                             switch event {
-                            case .delta(let text): continuation.yield(text)
-                            case .done: return true
+                            case .delta(let text):
+                                continuation.yield(.text(text))
+                            case .toolCall(let index, let id, let name, let arguments):
+                                var p = partial[index] ?? (id: "", name: "", arguments: "")
+                                if let id, !id.isEmpty { p.id = id }
+                                if let name { p.name += name }
+                                if let arguments { p.arguments += arguments }
+                                partial[index] = p
+                            case .done:
+                                return true
                             }
                         }
                         return false
                     }
                     // Read raw bytes and cut on newlines ourselves so blank lines and partial
                     // UTF-8 sequences are handled exactly.
+                    var finished = false
                     for try await byte in bytes {
                         try Task.checkCancellation()
                         lineBuffer.append(byte)
                         if byte == UInt8(ascii: "\n") {
                             let text = String(decoding: lineBuffer, as: UTF8.self)
                             lineBuffer.removeAll(keepingCapacity: true)
-                            if try handle(parser.feed(text)) { continuation.finish(); return }
+                            if try handle(parser.feed(text)) { finished = true; break }
                         }
                     }
-                    if !lineBuffer.isEmpty { _ = try parser.feed(String(decoding: lineBuffer, as: UTF8.self)) }
-                    _ = try handle(parser.finish())
+                    if !finished {
+                        if !lineBuffer.isEmpty { _ = try handle(parser.feed(String(decoding: lineBuffer, as: UTF8.self))) }
+                        _ = try handle(parser.finish())
+                    }
+                    flushToolCalls()
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -124,16 +188,11 @@ public struct OpenAICompatibleProvider: ChatProvider {
         let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return String(text.prefix(300))
     }
-
-    private struct RequestBody: Encodable {
-        struct Message: Encodable { let role: String; let content: String }
-        let model: String
-        let stream: Bool
-        let messages: [Message]
-    }
 }
 
-/// Offline provider for tests and demos (set MEEPLE_FAKE_PROVIDER=1). Echoes back in pieces.
+/// Offline provider for tests and demos (set MEEPLE_FAKE_PROVIDER=1).
+/// Echoes back, and understands a few commands so tools can be tried without a key:
+/// "remember …", "forget …", "time", "write file …".
 public struct FakeChatProvider: ChatProvider {
     public let id = "fake"
     public var pieces: [String]?
@@ -146,18 +205,45 @@ public struct FakeChatProvider: ChatProvider {
         self.failWith = failWith
     }
 
-    public func streamReply(messages: [ChatMessage], model: String) -> AsyncThrowingStream<String, Error> {
-        let lastUser = messages.last(where: { $0.role == .user })?.content ?? ""
-        let parts = pieces ?? ["(offline demo) ", "You said: ", lastUser]
+    func plan(for request: ChatRequest) -> [StreamEvent] {
+        if let pieces { return pieces.map { .text($0) } }
+        let toolNames = Set(request.tools.map(\.name))
+        guard let last = request.messages.last else { return [.text("Hello!")] }
+        if last.role == .tool {
+            return [.text("(offline demo) Tool \(last.toolName ?? "") said: "), .text(last.content)]
+        }
+        let text = last.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = text.lowercased()
+        func call(_ name: String, _ args: JSONValue) -> [StreamEvent] {
+            [.text("(offline demo) Using \(name)… "),
+             .toolCalls([ToolCall(id: "fake_\(UUID().uuidString.prefix(8))", name: name, arguments: args.jsonString)])]
+        }
+        if lower.hasPrefix("remember "), toolNames.contains("remember") {
+            return call("remember", ["text": .string(String(text.dropFirst(9)))])
+        }
+        if lower.hasPrefix("forget "), toolNames.contains("forget") {
+            return call("forget", ["note": .string(String(text.dropFirst(7)))])
+        }
+        if lower == "time", toolNames.contains("get_current_time") {
+            return call("get_current_time", [:])
+        }
+        if lower.hasPrefix("write file "), toolNames.contains("write_note_file") {
+            return call("write_note_file", ["filename": "demo", "text": .string(String(text.dropFirst(11)))])
+        }
+        return [.text("(offline demo) "), .text("You said: "), .text(text)]
+    }
+
+    public func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
+        let events = plan(for: request)
         let delay = delay
         let failure = failWith
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    for part in parts {
+                    for event in events {
                         if delay > .zero { try await Task.sleep(for: delay) }
                         try Task.checkCancellation()
-                        continuation.yield(part)
+                        continuation.yield(event)
                     }
                     if let failure { throw failure }
                     continuation.finish()

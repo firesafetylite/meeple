@@ -11,9 +11,9 @@ final class ProviderTests: XCTestCase {
         } + ["data: [DONE]\n\n"]
     }
 
-    func collect(_ stream: AsyncThrowingStream<String, Error>) async throws -> [String] {
+    func collect(_ stream: AsyncThrowingStream<StreamEvent, Error>) async throws -> [String] {
         var out: [String] = []
-        for try await p in stream { out.append(p) }
+        for try await event in stream { if case .text(let p) = event { out.append(p) } }
         return out
     }
 
@@ -22,7 +22,7 @@ final class ProviderTests: XCTestCase {
     func testStreamsPiecesFromMockServer() async throws {
         MockURLProtocol.stub = .init(status: 200, chunks: sse(["Hel", "lo", " there"]))
         let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { "test-key" }
-        let pieces = try await collect(provider.streamReply(messages: messages, model: "grok-test"))
+        let pieces = try await collect(provider.stream(ChatRequest(messages: messages, model: "grok-test")))
         XCTAssertEqual(pieces.joined(), "Hello there")
 
         let request = try XCTUnwrap(MockURLProtocol.lastRequest)
@@ -40,7 +40,7 @@ final class ProviderTests: XCTestCase {
     func testStopsAtDone() async throws {
         MockURLProtocol.stub = .init(status: 200, chunks: sse(["a"]) + sse(["ignored"]))
         let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { "k" }
-        let pieces = try await collect(provider.streamReply(messages: messages, model: "m"))
+        let pieces = try await collect(provider.stream(ChatRequest(messages: messages, model: "m")))
         XCTAssertEqual(pieces, ["a"])
     }
 
@@ -49,7 +49,7 @@ final class ProviderTests: XCTestCase {
                                      headers: ["Content-Type": "application/json"])
         let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { "secret-123" }
         do {
-            _ = try await collect(provider.streamReply(messages: messages, model: "m"))
+            _ = try await collect(provider.stream(ChatRequest(messages: messages, model: "m")))
             XCTFail("expected an error")
         } catch let error as ProviderError {
             XCTAssertEqual(error, .http(status: 401, body: "Incorrect API key"))
@@ -60,7 +60,7 @@ final class ProviderTests: XCTestCase {
     func testMissingKeyMakesNoRequest() async throws {
         let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { nil }
         do {
-            _ = try await collect(provider.streamReply(messages: messages, model: "m"))
+            _ = try await collect(provider.stream(ChatRequest(messages: messages, model: "m")))
             XCTFail("expected an error")
         } catch let error as ProviderError {
             XCTAssertEqual(error, .missingAPIKey)
@@ -71,7 +71,7 @@ final class ProviderTests: XCTestCase {
     func testInvalidBaseURL() async throws {
         let provider = OpenAICompatibleProvider(baseURL: "not a url", session: MockURLProtocol.session()) { "k" }
         do {
-            _ = try await collect(provider.streamReply(messages: messages, model: "m"))
+            _ = try await collect(provider.stream(ChatRequest(messages: messages, model: "m")))
             XCTFail("expected an error")
         } catch let error as ProviderError {
             XCTAssertEqual(error, .invalidBaseURL("not a url"))
@@ -79,7 +79,7 @@ final class ProviderTests: XCTestCase {
     }
 
     func testFakeProviderEchoes() async throws {
-        let pieces = try await collect(FakeChatProvider().streamReply(messages: messages, model: "m"))
+        let pieces = try await collect(FakeChatProvider().stream(ChatRequest(messages: messages, model: "m")))
         XCTAssertTrue(pieces.joined().contains("hi"))
     }
 }

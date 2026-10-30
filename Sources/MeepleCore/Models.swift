@@ -47,7 +47,68 @@ public enum BotIcons {
 }
 
 public enum ChatRole: String, Codable, Sendable {
-    case system, user, assistant
+    case system, user, assistant, tool
+}
+
+/// `.text` messages are the conversation; `.approval` messages are approval cards shown to the
+/// user and are never sent to the model.
+public enum MessageKind: String, Codable, Sendable {
+    case text, approval
+}
+
+/// A tool the model asked to run. `arguments` is the raw JSON text from the model.
+public struct ToolCall: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var arguments: String
+
+    public init(id: String, name: String, arguments: String) {
+        self.id = id
+        self.name = name
+        self.arguments = arguments
+    }
+}
+
+public enum ApprovalStatus: String, Codable, Sendable {
+    case pending, approved, denied, expired, stopped, paused
+
+    /// What the model is told when the tool did not run.
+    public var notRunReason: String {
+        switch self {
+        case .pending, .approved: return ""
+        case .denied: return "The user denied this action, so it was not run."
+        case .expired: return "The user did not answer in time, so it was not run."
+        case .stopped: return "The user stopped the reply, so it was not run."
+        case .paused: return "Meeple is paused, so it was not run."
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .pending: return "Waiting for you"
+        case .approved: return "Approved"
+        case .denied: return "Denied"
+        case .expired: return "Timed out (not run)"
+        case .stopped: return "Stopped (not run)"
+        case .paused: return "Paused (not run)"
+        }
+    }
+}
+
+public struct ApprovalInfo: Codable, Equatable, Sendable {
+    public var toolName: String
+    public var summary: String
+    public var arguments: String
+    public var toolCallID: String
+    public var status: ApprovalStatus
+
+    public init(toolName: String, summary: String, arguments: String, toolCallID: String, status: ApprovalStatus = .pending) {
+        self.toolName = toolName
+        self.summary = summary
+        self.arguments = arguments
+        self.toolCallID = toolCallID
+        self.status = status
+    }
 }
 
 public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
@@ -55,17 +116,70 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public var role: ChatRole
     public var content: String
     public var date: Date
-    /// True when this assistant message holds an error rather than a real reply.
+    /// True when this message holds an error rather than a real reply.
     /// Error messages are shown but never sent back to the model.
     public var isError: Bool
+    public var kind: MessageKind
+    /// Tools the assistant asked for in this message.
+    public var toolCalls: [ToolCall]?
+    /// For `.tool` messages: which call this is the result of.
+    public var toolCallID: String?
+    public var toolName: String?
+    /// For `.approval` messages.
+    public var approval: ApprovalInfo?
 
-    public init(id: UUID = UUID(), role: ChatRole, content: String, date: Date = Date(), isError: Bool = false) {
+    public init(id: UUID = UUID(), role: ChatRole, content: String, date: Date = Date(), isError: Bool = false,
+                kind: MessageKind = .text, toolCalls: [ToolCall]? = nil, toolCallID: String? = nil,
+                toolName: String? = nil, approval: ApprovalInfo? = nil) {
         self.id = id
         self.role = role
         self.content = content
         self.date = date.roundedToMilliseconds
         self.isError = isError
+        self.kind = kind
+        self.toolCalls = toolCalls
+        self.toolCallID = toolCallID
+        self.toolName = toolName
+        self.approval = approval
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        role = try c.decode(ChatRole.self, forKey: .role)
+        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        date = try c.decode(Date.self, forKey: .date)
+        isError = try c.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+        kind = try c.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .text
+        toolCalls = try c.decodeIfPresent([ToolCall].self, forKey: .toolCalls)
+        toolCallID = try c.decodeIfPresent(String.self, forKey: .toolCallID)
+        toolName = try c.decodeIfPresent(String.self, forKey: .toolName)
+        approval = try c.decodeIfPresent(ApprovalInfo.self, forKey: .approval)
+    }
+}
+
+public enum MemorySource: String, Codable, Sendable {
+    case user, bot
+}
+
+/// One line of a bot's memory. Stored in `bots/<id>/memory.json`.
+public struct MemoryNote: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var text: String
+    public var source: MemorySource
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: UUID = UUID(), text: String, source: MemorySource = .user, createdAt: Date = Date(), updatedAt: Date? = nil) {
+        self.id = id
+        self.text = text
+        self.source = source
+        self.createdAt = createdAt.roundedToMilliseconds
+        self.updatedAt = (updatedAt ?? createdAt).roundedToMilliseconds
+    }
+
+    /// Short id shown to the model so it can forget a note.
+    public var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
 }
 
 /// App-wide settings, stored as `settings.json`. The API key is NOT here; it lives in the Keychain.
@@ -96,7 +210,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
 }
 
 public enum SystemPromptBuilder {
-    public static func build(for bot: Bot) -> String {
+    /// Rough cap on how much memory goes into the prompt.
+    public static let memoryCharacterBudget = 4_000
+
+    public static func build(for bot: Bot, memory: [MemoryNote]? = nil, toolNames: [String] = []) -> String {
         let name = bot.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let job = bot.job.trimmingCharacters(in: .whitespacesAndNewlines)
         var prompt = "You are \(name.isEmpty ? "an assistant" : name), one of several assistant bots the user keeps in the Meeple app on their Mac."
@@ -105,6 +222,29 @@ public enum SystemPromptBuilder {
             if !(job.hasSuffix(".") || job.hasSuffix("!") || job.hasSuffix("?")) { prompt += "." }
         }
         prompt += " Stay focused on that job, keep answers clear and concise, and say plainly when you are unsure."
+
+        if toolNames.contains("remember") {
+            prompt += "\n\nYou have a memory that lasts between chats. Use the remember tool to save lasting facts or preferences the user shares, and the forget tool (with the note id shown in brackets) to remove notes that are wrong or out of date."
+        }
+        if !toolNames.isEmpty {
+            prompt += " Some tools need the user's approval first; if one is denied or not run, accept that and carry on without it."
+        }
+        if let memory {
+            if memory.isEmpty {
+                prompt += "\n\nMemory notes: none yet."
+            } else {
+                var lines: [String] = []
+                var used = 0
+                for note in memory.reversed() {   // newest first until the budget runs out
+                    let line = "- [\(note.shortID)] \(note.text)"
+                    if used + line.count > memoryCharacterBudget { break }
+                    used += line.count
+                    lines.insert(line, at: 0)
+                }
+                prompt += "\n\nMemory notes:\n" + lines.joined(separator: "\n")
+                if lines.count < memory.count { prompt += "\n(\(memory.count - lines.count) older notes left out for space.)" }
+            }
+        }
         return prompt
     }
 }
