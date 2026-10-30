@@ -2,7 +2,7 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// Create or edit a bot: name, job, color, icon.
+/// New Bot sheet, laid out like Edit Bot.
 struct BotEditorSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -14,38 +14,25 @@ struct BotEditorSheet: View {
     @State private var icon = BotIcons.defaultIcon
     @State private var error: String?
     @State private var teammates: Set<UUID> = []
-
-    private var otherBots: [Bot] {
-        model.bots
-    }
-
-    private var isCreate: Bool { editor == .create }
+    @State private var messaging = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                BotAvatar(colorHex: colorHex, icon: icon, size: 40)
-                Text(isCreate ? "New Bot" : "Edit Bot").font(.title2.bold())
+        VStack(spacing: 14) {
+            BotGeneralForm(title: "New Bot", name: $name, job: $job, colorHex: $colorHex, icon: $icon,
+                           messaging: $messaging, teammates: $teammates, otherBots: model.bots) {
+                ModelRow(modelName: model.settings.model)
             }
-
-            BotGeneralForm(name: $name, job: $job, colorHex: $colorHex, icon: $icon,
-                           teammates: $teammates, otherBots: otherBots)
-
             if let error {
-                Text(error).foregroundStyle(.red).font(.callout)
+                Text(error).foregroundStyle(MeepleTheme.danger).font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(isCreate ? "Create" : "Save") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+            SheetFooter(primaryTitle: "Create",
+                        primaryDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        onCancel: { dismiss() }, onPrimary: save)
         }
-        .padding(20)
-        .frame(width: 520)
+        .padding(EdgeInsets(top: 16, leading: 22, bottom: 14, trailing: 22))
+        .frame(width: 420)
+        .background(MeepleTheme.window)
         .onAppear(perform: load)
     }
 
@@ -56,8 +43,9 @@ struct BotEditorSheet: View {
 
     private func save() {
         do {
+            let picked = messaging ? teammates : []
             try model.createBot(name: name, job: job, colorHex: colorHex, icon: icon,
-                                allowedTeammates: otherBots.map(\.id).filter(teammates.contains))
+                                allowedTeammates: model.bots.map(\.id).filter(picked.contains))
             dismiss()
         } catch {
             self.error = error.localizedDescription

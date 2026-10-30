@@ -16,7 +16,7 @@ extension Color {
     }
 }
 
-/// A bot's meeple on a soft tile of its color. Used in the sidebar, chat header and settings.
+/// A bot's blob in its tint. Off white follows the app accent (dark gray in light mode).
 public struct BotAvatar: View {
     let colorHex: String
     let icon: MeepleIcon
@@ -32,14 +32,15 @@ public struct BotAvatar: View {
         self.init(colorHex: bot.colorHex, icon: bot.icon, size: size)
     }
 
+    public static func fill(for hex: String) -> (Color, Color) {
+        let tint = BotPalette.tint(for: hex)
+        return tint == BotPalette.offWhite ? (MeepleTheme.accent, MeepleTheme.onAccent) : (Color(hex: tint), MeepleTheme.face)
+    }
+
     public var body: some View {
-        MeepleIconView(icon: icon, color: Color(hex: colorHex))
-            .padding(size * 0.12)
+        let (fill, face) = Self.fill(for: colorHex)
+        MeepleIconView(icon: icon, color: fill, faceColor: face)
             .frame(width: size, height: size)
-            .background(
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .fill(Color(hex: colorHex).opacity(0.16))
-            )
             .accessibilityHidden(true)
     }
 }

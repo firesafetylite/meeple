@@ -1,22 +1,32 @@
 import Foundation
 
-/// A bot's icon: a meeple body shape plus an eye style, filled with the bot's color.
-/// Saved in `Bot.icon` as "meeple:<body>:<eyes>".
+/// A bot's icon: one of six soft blob shapes (each with its own small face).
+/// Saved in `Bot.icon` as "meeple:<body>:<eyes>". The eyes part is kept so older saved values
+/// round-trip unchanged, but the face now comes from the shape.
 public struct MeepleIcon: Equatable, Hashable, Sendable {
-    /// Soft, rounded, friendly silhouettes.
+    /// The six mockup blobs (b1 to b6).
     public enum Body: String, CaseIterable, Sendable {
-        case triangle, round, square, ghost, classic, tall, tiny, bump, drop
+        case flower, blob, cloud, star, ghost, bean
         public var label: String {
             switch self {
-            case .triangle: return "Pebble"
-            case .round: return "Round"
-            case .square: return "Square"
+            case .flower: return "Flower"
+            case .blob: return "Blob"
+            case .cloud: return "Cloud"
+            case .star: return "Puffy Star"
             case .ghost: return "Ghost"
-            case .classic: return "Meeple"
-            case .tall: return "Tall"
-            case .tiny: return "Tiny"
-            case .bump: return "Hat"
-            case .drop: return "Drop"
+            case .bean: return "Bean"
+            }
+        }
+
+        /// Shapes from the first icon set, mapped to the closest new blob.
+        public static func legacy(_ raw: String) -> Body? {
+            switch raw {
+            case "triangle", "round", "tiny": return .blob
+            case "square", "tall": return .bean
+            case "classic": return .flower
+            case "bump": return .star
+            case "drop": return .cloud
+            default: return nil
             }
         }
     }
@@ -29,7 +39,7 @@ public struct MeepleIcon: Equatable, Hashable, Sendable {
     public var body: Body
     public var eyes: Eyes
 
-    public init(body: Body = .triangle, eyes: Eyes = .pills) {
+    public init(body: Body = .flower, eyes: Eyes = .pills) {
         self.body = body
         self.eyes = eyes
     }
@@ -38,23 +48,27 @@ public struct MeepleIcon: Equatable, Hashable, Sendable {
 
     public var string: String { "meeple:\(body.rawValue):\(eyes.rawValue)" }
 
-    /// Parses "meeple:<body>:<eyes>"; nil for anything else.
+    /// Parses "meeple:<body>:<eyes>" (old body names map to the new blobs); nil for anything else.
     public init?(string: String) {
         let parts = string.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3, parts[0] == "meeple",
-              let body = Body(rawValue: parts[1]), let eyes = Eyes(rawValue: parts[2]) else { return nil }
-        self.init(body: body, eyes: eyes)
+              let body = Body(rawValue: parts[1]) ?? Body.legacy(parts[1]) else { return nil }
+        self.init(body: body, eyes: Eyes(rawValue: parts[2]) ?? .pills)
     }
 
-    /// Any saved value → a valid icon. Old SF Symbol names (and junk) become the default meeple.
+    /// Any saved value -> a valid icon. Old SF Symbol names get a stable blob of their own
+    /// (so bots that had different symbols still look different); empty or junk -> default.
     public static func migrate(_ raw: String) -> MeepleIcon {
-        MeepleIcon(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .default
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let icon = MeepleIcon(string: s) { return icon }
+        guard !s.isEmpty, !s.hasPrefix("meeple:"), s.allSatisfy({ $0.isLetter || $0 == "." }) else { return .default }
+        let sum = s.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return MeepleIcon(body: Body.allCases[sum % Body.allCases.count])
     }
 
-    /// A pleasant different look per new bot.
+    /// A different look per new bot.
     public static func suggested(index: Int) -> MeepleIcon {
-        let bodies = Body.allCases, eyes = Eyes.allCases
-        return MeepleIcon(body: bodies[index % bodies.count], eyes: eyes[(index / bodies.count + index) % eyes.count])
+        MeepleIcon(body: Body.allCases[index % Body.allCases.count])
     }
 }
 

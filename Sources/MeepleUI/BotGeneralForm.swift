@@ -1,7 +1,90 @@
 import SwiftUI
 import MeepleCore
 
-/// Body grid + eyes row with a big live preview.
+/// A rounded group of rows with hairlines between them (mockup `.grp`).
+public struct FormGroup<Content: View>: View {
+    let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: some View {
+        VStack(spacing: 0) {
+            _VariadicView.Tree(DividedLayout()) { content }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+    }
+}
+
+struct DividedLayout: _VariadicView_MultiViewRoot {
+    func body(children: _VariadicView.Children) -> some View {
+        let last = children.last?.id
+        ForEach(children) { child in
+            child
+            if child.id != last { Hairline() }
+        }
+    }
+}
+
+/// One row: label on the left (84pt), value on the right.
+public struct FormRow<Value: View>: View {
+    let label: String
+    let value: Value
+    public init(_ label: String, @ViewBuilder value: () -> Value) {
+        self.label = label
+        self.value = value()
+    }
+    public var body: some View {
+        HStack(spacing: 12) {
+            Text(label).foregroundStyle(MeepleTheme.text).frame(width: 84, alignment: .leading)
+            value.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(minHeight: 36)
+    }
+}
+
+/// A row that opens something: label, muted value, chevron.
+public struct LinkRow: View {
+    let label: String
+    let value: String
+    let action: () -> Void
+    public init(_ label: String, value: String, action: @escaping () -> Void) {
+        self.label = label; self.value = value; self.action = action
+    }
+    public var body: some View {
+        Button(action: action) {
+            FormRow(label) {
+                HStack(spacing: 6) {
+                    Text(value).foregroundStyle(MeepleTheme.muted).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A switch row with a title and a small caption.
+public struct SwitchRow: View {
+    let title: String
+    let caption: String
+    @Binding var isOn: Bool
+    public init(_ title: String, caption: String, isOn: Binding<Bool>) {
+        self.title = title; self.caption = caption; _isOn = isOn
+    }
+    public var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).foregroundStyle(MeepleTheme.text)
+                Text(caption).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+            }
+        }
+        .toggleStyle(MeepleSwitchStyle())
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(minHeight: 36)
+    }
+}
+
+/// The six blobs; the chosen one gets a lavender ring.
 public struct MeepleIconPicker: View {
     @Binding var icon: String
     let colorHex: String
@@ -10,102 +93,156 @@ public struct MeepleIconPicker: View {
         self.colorHex = colorHex
     }
     private var current: MeepleIcon { MeepleIcon.migrate(icon) }
-    private var color: Color { Color(hex: colorHex) }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            MeepleIconView(icon: current, color: color)
-                .frame(width: 84, height: 84)
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(color.opacity(0.14)))
-                .animation(.spring(duration: 0.3), value: icon)
-            VStack(alignment: .leading, spacing: 8) {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 6), count: 9), alignment: .leading, spacing: 6) {
-                    ForEach(MeepleIcon.Body.allCases, id: \.self) { b in
-                        tile(MeepleIcon(body: b, eyes: current.eyes), selected: b == current.body, label: b.label)
-                    }
+        HStack(spacing: 2) {
+            ForEach(MeepleIcon.Body.allCases, id: \.self) { b in
+                let selected = b == current.body
+                Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {
+                    BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 24)
+                        .frame(width: 32, height: 32)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? MeepleTheme.selection : .clear))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                        .contentShape(Rectangle())
                 }
-                HStack(spacing: 6) {
-                    ForEach(MeepleIcon.Eyes.allCases, id: \.self) { e in
-                        tile(MeepleIcon(body: current.body, eyes: e), selected: e == current.eyes, label: e.label)
-                    }
-                }
+                .buttonStyle(.plain)
+                .help(b.label)
+                .accessibilityLabel(b.label)
             }
         }
     }
+}
 
-    private func tile(_ option: MeepleIcon, selected: Bool, label: String) -> some View {
-        Button { icon = option.string } label: {
-            MeepleIconView(icon: option, color: color)
-                .frame(width: 26, height: 26)
-                .frame(width: 36, height: 36)
-                .background(RoundedRectangle(cornerRadius: 8).fill(selected ? color.opacity(0.22) : Color.primary.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? color : .clear, lineWidth: 1.5))
+/// The five tint swatches.
+public struct TintPicker: View {
+    @Binding var colorHex: String
+    public init(colorHex: Binding<String>) { _colorHex = colorHex }
+    public var body: some View {
+        let current = BotPalette.tint(for: colorHex)
+        HStack(spacing: 7) {
+            ForEach(Array(BotPalette.colors.enumerated()), id: \.offset) { i, hex in
+                Button { colorHex = hex } label: {
+                    Circle().fill(Color(hex: hex))
+                        .overlay(Circle().strokeBorder(MeepleTheme.hairline))
+                        .frame(width: 18, height: 18)
+                        .padding(3.5)
+                        .overlay(Circle().strokeBorder(hex == current ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(BotPalette.names[i])
+                .accessibilityLabel(BotPalette.names[i])
+            }
         }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
     }
 }
 
-/// Name, job, color, icon and teammates. Used by New Bot and by bot settings.
-public struct BotGeneralForm: View {
+/// Blob preview + title, then Name/Role and Icon/Color groups, then a third group with
+/// `extraRows` and the two switches. Used by New Bot and Edit Bot.
+public struct BotGeneralForm<Extra: View>: View {
+    let title: String
     @Binding var name: String
     @Binding var job: String
     @Binding var colorHex: String
     @Binding var icon: String
+    @Binding var messaging: Bool
     @Binding var teammates: Set<UUID>
     let otherBots: [Bot]
+    let extraRows: Extra
 
-    public init(name: Binding<String>, job: Binding<String>, colorHex: Binding<String>, icon: Binding<String>,
-                teammates: Binding<Set<UUID>>, otherBots: [Bot]) {
-        _name = name; _job = job; _colorHex = colorHex; _icon = icon; _teammates = teammates
+    public init(title: String, name: Binding<String>, job: Binding<String>, colorHex: Binding<String>, icon: Binding<String>,
+                messaging: Binding<Bool>, teammates: Binding<Set<UUID>>, otherBots: [Bot],
+                @ViewBuilder extraRows: () -> Extra) {
+        self.title = title
+        _name = name; _job = job; _colorHex = colorHex; _icon = icon; _messaging = messaging; _teammates = teammates
         self.otherBots = otherBots
+        self.extraRows = extraRows()
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Form {
-                TextField("Name", text: $name, prompt: Text("e.g. Planner"))
-                TextField("Job", text: $job, prompt: Text("One or two sentences, e.g. Helps me plan my week."), axis: .vertical)
-                    .lineLimit(2...4)
+        VStack(spacing: 14) {
+            VStack(spacing: 6) {
+                BotAvatar(colorHex: colorHex, icon: icon, size: 52)
+                Text(title).font(.system(size: 15, weight: .semibold))
             }
-            .formStyle(.columns)
-
-            section("Color")
-            HStack(spacing: 10) {
-                ForEach(BotPalette.colors, id: \.self) { hex in
-                    Button { withAnimation(.snappy) { colorHex = hex } } label: {
-                        Circle().fill(Color(hex: hex)).frame(width: 22, height: 22)
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.8), lineWidth: hex == colorHex ? 2 : 0).padding(-3))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Color \(hex)")
+            FormGroup {
+                FormRow("Name") {
+                    TextField("", text: $name, prompt: Text("e.g. Planner"))
+                        .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                }
+                FormRow("Role") {
+                    TextField("", text: $job, prompt: Text("What it does"), axis: .vertical)
+                        .textFieldStyle(.plain).multilineTextAlignment(.trailing).lineLimit(1...3)
                 }
             }
-            section("Icon")
-            MeepleIconPicker(icon: $icon, colorHex: colorHex)
-
-            section("Allowed teammates")
-            if otherBots.isEmpty {
-                Text("No other bots yet.").font(.callout).foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(otherBots) { other in
-                        Toggle(isOn: Binding(
-                            get: { teammates.contains(other.id) },
-                            set: { on in if on { teammates.insert(other.id) } else { teammates.remove(other.id) } })) {
-                            HStack(spacing: 6) { BotAvatar(bot: other, size: 18); Text(other.name) }
-                        }
-                    }
+            FormGroup {
+                FormRow("Icon") { MeepleIconPicker(icon: $icon, colorHex: colorHex) }
+                FormRow("Color") { TintPicker(colorHex: $colorHex) }
+            }
+            FormGroup {
+                extraRows
+                SwitchRow("Message other bots", caption: "Lets this bot talk to your other bots.", isOn: $messaging)
+                if messaging {
+                    teammateRows
                 }
-                Text("This bot may hand tasks to these bots and get one reply. Default: none.")
-                    .font(.caption).foregroundStyle(.secondary)
+                SwitchRow("Ask before running scripts", caption: "You approve each one first. Always on.", isOn: .constant(true))
+                    .disabled(true)
+                    .help("Meeple always asks before a bot runs a script or risky tool.")
             }
         }
+        .foregroundStyle(MeepleTheme.text)
     }
 
-    private func section(_ title: String) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+    @ViewBuilder private var teammateRows: some View {
+        if otherBots.isEmpty {
+            Text("No other bots yet.").font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("It may hand tasks to these bots and get one reply.")
+                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                ForEach(otherBots) { other in
+                    Toggle(isOn: Binding(
+                        get: { teammates.contains(other.id) },
+                        set: { on in if on { teammates.insert(other.id) } else { teammates.remove(other.id) } })) {
+                        HStack(spacing: 6) { BotAvatar(bot: other, size: 18); Text(other.name) }
+                    }
+                    .toggleStyle(.checkbox)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+    }
+}
+
+/// Sheet footer: optional red Delete Bot… on the left, Cancel and the primary button on the right.
+public struct SheetFooter: View {
+    let primaryTitle: String
+    let primaryDisabled: Bool
+    let onDelete: (() -> Void)?
+    let onCancel: () -> Void
+    let onPrimary: () -> Void
+    public init(primaryTitle: String = "Done", primaryDisabled: Bool = false, onDelete: (() -> Void)? = nil,
+                onCancel: @escaping () -> Void, onPrimary: @escaping () -> Void) {
+        self.primaryTitle = primaryTitle; self.primaryDisabled = primaryDisabled
+        self.onDelete = onDelete; self.onCancel = onCancel; self.onPrimary = onPrimary
+    }
+    public var body: some View {
+        HStack(spacing: 6) {
+            if let onDelete {
+                Button("Delete Bot…", action: onDelete)
+                    .buttonStyle(.plain).foregroundStyle(MeepleTheme.danger)
+            }
+            Spacer()
+            Button("Cancel", action: onCancel)
+                .buttonStyle(MeepleButtonStyle())
+                .keyboardShortcut(.cancelAction)
+            Button(primaryTitle, action: onPrimary)
+                .buttonStyle(MeepleButtonStyle(primary: true))
+                .keyboardShortcut(.defaultAction)
+                .disabled(primaryDisabled)
+        }
+        .padding(.top, 4)
     }
 }

@@ -45,11 +45,35 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
 }
 
 public enum BotPalette {
-    public static let colors: [String] = [
-        "#4F7CFF", "#2EAD6B", "#F2994A", "#EB5757",
-        "#9B51E0", "#2BB5D8", "#E2B93B", "#7A7A7A",
-    ]
-    public static let defaultHex = colors[0]
+    /// Off white (the app accent, flips to warm dark gray in light mode) plus four pastels.
+    public static let offWhite = "#E9E6DF"
+    public static let colors: [String] = [offWhite, "#CFC7EE", "#C3DCCB", "#EFD2BD", "#C4D8EC"]
+    public static let names = ["Off White", "Lavender", "Sage", "Peach", "Sky"]
+    public static let defaultHex = offWhite
+
+    /// Which of the five tints a saved color shows as. Colors from the old palette map by hue;
+    /// grays map to off white. The saved value itself is never rewritten here.
+    public static func tint(for hex: String) -> String {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if s.hasPrefix("#") { s.removeFirst() }
+        if let exact = colors.first(where: { $0.dropFirst() == s }) { return exact }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return offWhite }
+        let r = Double((v >> 16) & 0xFF) / 255, g = Double((v >> 8) & 0xFF) / 255, b = Double(v & 0xFF) / 255
+        let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
+        if mx == 0 || d / mx < 0.18 { return offWhite }
+        var h: Double
+        if mx == r { h = 60 * ((g - b) / d).truncatingRemainder(dividingBy: 6) }
+        else if mx == g { h = 60 * ((b - r) / d + 2) }
+        else { h = 60 * ((r - g) / d + 4) }
+        if h < 0 { h += 360 }
+        switch h {
+        case ..<65: return colors[3]       // reds, oranges, yellows -> peach
+        case ..<170: return colors[2]      // greens -> sage
+        case ..<245: return colors[4]      // cyans, blues -> sky
+        case ..<335: return colors[1]      // purples, pinks -> lavender
+        default: return colors[3]
+        }
+    }
 }
 
 public enum BotIcons {

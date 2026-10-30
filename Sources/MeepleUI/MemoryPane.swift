@@ -17,7 +17,7 @@ public struct MemoryPane: View {
         self.memory = memory
     }
 
-    private var tint: Color { Color(hex: bot.colorHex) }
+    private var tint: Color { MeepleTheme.pastel }
     private var budget: MemoryBrowser.Budget { MemoryBrowser.budget(memory.notes) }
     private var visible: [MemoryNote] { MemoryBrowser.visible(memory.notes, query: query) }
 
@@ -37,12 +37,12 @@ public struct MemoryPane: View {
             } else {
                 if memory.notes.count >= MemoryBrowser.searchThreshold {
                     HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        Image(systemName: "magnifyingglass").foregroundStyle(MeepleTheme.muted)
                         TextField("Search \(memory.notes.count) notes", text: $query)
                             .textFieldStyle(.plain)
                         if !query.isEmpty {
                             Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary)
+                                .buttonStyle(.plain).foregroundStyle(MeepleTheme.muted)
                         }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
@@ -59,7 +59,7 @@ public struct MemoryPane: View {
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         }
                         if visible.isEmpty {
-                            Text("No notes match “\(query)”.").foregroundStyle(.secondary).padding(.top, 20)
+                            Text("No notes match “\(query)”.").foregroundStyle(MeepleTheme.muted).padding(.top, 20)
                         }
                     }
                     .padding(.vertical, 2)
@@ -76,12 +76,12 @@ public struct MemoryPane: View {
                 Text("\(memory.notes.count) \(memory.notes.count == 1 ? "note" : "notes")").font(.headline)
                 Spacer()
                 Text("\(budget.used.formatted()) / \(budget.limit.formatted()) characters in the prompt")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.caption).foregroundStyle(MeepleTheme.muted).monospacedDigit()
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    Capsule().fill(budget.fraction > 0.85 ? Color.orange : tint)
+                    Capsule().fill(budget.fraction > 0.85 ? MeepleTheme.danger : tint)
                         .frame(width: max(budget.used > 0 ? 6 : 0, geo.size.width * budget.fraction))
                 }
             }
@@ -90,7 +90,7 @@ public struct MemoryPane: View {
             Text(budget.isFull
                  ? "\(budget.leftOut) older \(budget.leftOut == 1 ? "note doesn't" : "notes don't") fit and \(budget.leftOut == 1 ? "is" : "are") left out of the prompt."
                  : "Added to \(bot.name)'s instructions in every chat. \(bot.name) can add and forget notes too.")
-                .font(.caption).foregroundStyle(budget.isFull ? .orange : .secondary)
+                .font(.caption).foregroundStyle(budget.isFull ? MeepleTheme.danger : .secondary)
         }
     }
 
@@ -110,7 +110,7 @@ public struct MemoryPane: View {
             BotAvatar(colorHex: bot.colorHex, icon: MeepleIcon(body: bot.meepleIcon.body, eyes: .sleepy).string, size: 56)
             Text("Nothing remembered yet").font(.headline)
             Text("Notes you add here, or that \(bot.name) saves, shape every chat.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.callout).foregroundStyle(MeepleTheme.muted).multilineTextAlignment(.center)
             Button {
                 draft = Self.example
                 addFocused = true
@@ -178,7 +178,7 @@ struct NoteCard: View {
                     HStack {
                         Spacer()
                         Button("Cancel", action: onCancel).controlSize(.small)
-                        Button("Save", action: onSave).controlSize(.small).buttonStyle(.borderedProminent).tint(tint)
+                        Button("Save", action: onSave).buttonStyle(MeepleButtonStyle(primary: true))
                     }
                 } else {
                     Text(note.text)
@@ -198,7 +198,7 @@ struct NoteCard: View {
                     Text("·")
                     Text(timestamp)
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(MeepleTheme.muted)
             }
             if !isEditing {
                 HStack(spacing: 2) {
@@ -213,11 +213,11 @@ struct NoteCard: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(hovering || isEditing ? 0.07 : 0.04))
+                .fill(hovering || isEditing ? MeepleTheme.selection : MeepleTheme.field)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isEditing ? tint.opacity(0.7) : Color.primary.opacity(0.06))
+                .strokeBorder(isEditing ? tint.opacity(0.7) : MeepleTheme.hairline)
         )
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
     }

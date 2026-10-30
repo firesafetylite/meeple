@@ -39,6 +39,8 @@ struct MeepleApp: App {
                 .onAppear { host.mainWindow(visible: true) }
                 .onDisappear { host.mainWindow(visible: false) }
         }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1180, height: 720)
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesView(updater: updaterController.updater)
@@ -52,7 +54,7 @@ struct MeepleApp: App {
                     if model.isPaused { model.resumeAll() } else { model.pauseAll() }
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
-                Button("Bot Settings…") { ui.open(.botsMenuSettings(model.selectedBotID)) }
+                Button("Edit Bot…") { ui.open(.botsMenuSettings(model.selectedBotID)) }
                     .keyboardShortcut(",", modifiers: [.command, .option])
                     .disabled(model.selectedBotID == nil)
                 Button("Memory…") { ui.open(.botsMenuMemory(model.selectedBotID)) }

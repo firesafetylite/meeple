@@ -18,7 +18,7 @@ final class MeepleUITests: XCTestCase {
         for b in MeepleIcon.Body.allCases {
             let r = MeepleGeometry.body(b).boundingRect
             XCTAssertFalse(r.isEmpty, "\(b)")
-            XCTAssertTrue(CGRect(x: -1, y: -1, width: 102, height: 102).contains(r), "\(b) \(r)")
+            XCTAssertTrue(CGRect(x: -1, y: -1, width: 50, height: 50).contains(r), "\(b) \(r)")
         }
     }
 
@@ -29,11 +29,10 @@ final class MeepleUITests: XCTestCase {
         let colors = BotPalette.colors
         for (scheme, bg) in [("dark", Color(white: 0.13)), ("light", Color(white: 0.97))] {
             let grid = VStack(spacing: 10) {
-                ForEach(Array(MeepleIcon.Eyes.allCases.enumerated()), id: \.offset) { ei, eyes in
+                ForEach(Array(colors.enumerated()), id: \.offset) { _, hex in
                     HStack(spacing: 10) {
-                        ForEach(Array(MeepleIcon.Body.allCases.enumerated()), id: \.offset) { bi, body in
-                            MeepleIconView(icon: MeepleIcon(body: body, eyes: eyes),
-                                           color: Color(hex: colors[(bi + ei) % colors.count]))
+                        ForEach(MeepleIcon.Body.allCases, id: \.self) { body in
+                            MeepleIconView(icon: MeepleIcon(body: body), color: Color(hex: hex))
                                 .frame(width: 64, height: 64)
                         }
                     }

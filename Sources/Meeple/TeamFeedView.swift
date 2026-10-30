@@ -13,13 +13,13 @@ struct TeamFeedView: View {
         let threads = router.threads
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Team Feed").font(.title2.bold())
+                Text("Team Feed").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.buttonStyle(MeepleButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             }
             if threads.isEmpty {
                 Text("No messages between bots yet. Give a bot allowed teammates in its edit sheet.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MeepleTheme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
@@ -37,6 +37,8 @@ struct TeamFeedView: View {
         }
         .padding(20)
         .frame(width: 560, height: 520)
+        .background(MeepleTheme.window)
+        .foregroundStyle(MeepleTheme.text)
     }
 }
 
@@ -47,31 +49,32 @@ private struct ThreadCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(thread.title).font(.headline).lineLimit(1)
+                Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Text(statusLabel).font(.caption.bold()).foregroundStyle(statusColor)
             }
             Text(thread.startedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(MeepleTheme.muted)
             ForEach(thread.exchanges) { exchange in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(exchange.request.fromName) → \(exchange.request.toName) (hand-off \(exchange.request.hop))")
+                    Text("\(exchange.request.fromName) to \(exchange.request.toName) (hand-off \(exchange.request.hop))")
                         .font(.caption.bold())
                     Text(exchange.request.text).textSelection(.enabled)
                     if let reply = exchange.reply {
                         Text("Reply from \(reply.fromName)").font(.caption.bold()).padding(.top, 2)
-                        Text(reply.text).textSelection(.enabled).foregroundStyle(.secondary)
+                        Text(reply.text).textSelection(.enabled).foregroundStyle(MeepleTheme.muted)
                     }
                 }
                 .padding(.leading, 6)
             }
             ForEach(thread.blocked) { note in
                 Label(note.text, systemImage: "exclamationmark.octagon")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(MeepleTheme.danger)
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(highlighted ? 0.2 : 0.08)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(highlighted ? MeepleTheme.selection : MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(highlighted ? MeepleTheme.pastel : MeepleTheme.hairline))
     }
 
     private var statusLabel: String {
@@ -84,9 +87,9 @@ private struct ThreadCard: View {
 
     private var statusColor: Color {
         switch thread.status {
-        case .waiting: return .blue
-        case .done: return .green
-        case .stopped: return .orange
+        case .waiting: return MeepleTheme.pastel
+        case .done: return MeepleTheme.muted
+        case .stopped: return MeepleTheme.danger
         }
     }
 }

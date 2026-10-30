@@ -10,88 +10,91 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            Hairline()
             if !model.hasAPIKey && ProcessInfo.processInfo.environment["MEEPLE_FAKE_PROVIDER"] != "1" {
                 apiKeyBanner
             }
             if model.isPaused { pausedBanner } else if chat.isPaused { botPausedBanner }
             messagesList
-            Divider()
             composer
         }
+        .background(MeepleTheme.window)
     }
 
     private var header: some View {
         HStack(spacing: 10) {
-            BotAvatar(bot: chat.bot, size: 36)
+            BotAvatar(bot: chat.bot, size: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text(chat.bot.name).font(.headline)
-                if !chat.bot.job.isEmpty {
-                    Text(chat.bot.job).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(chat.bot.name).font(.system(size: 14, weight: .semibold))
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(chat.isPaused || model.isPaused ? MeepleTheme.muted : MeepleTheme.pastel)
+                        .frame(width: 6, height: 6)
+                    if !chat.bot.job.isEmpty {
+                        Text(chat.bot.job).lineLimit(1)
+                    } else {
+                        Text(chat.isPaused || model.isPaused ? "Paused" : "Ready")
+                    }
                 }
+                .font(.system(size: 11.5))
+                .foregroundStyle(MeepleTheme.muted)
             }
             Spacer()
-            Button { ui.open(.chatHeaderMemory(chat.bot.id)) } label: {
-                Label("\(chat.memory.notes.count)", systemImage: "brain")
-            }
-            .help("See and edit what \(chat.bot.name) remembers")
             Button { ui.open(.chatHeaderSettings(chat.bot.id)) } label: {
-                Image(systemName: "gearshape")
+                Label("Edit Bot", systemImage: "pencil")
             }
-            .help("\(chat.bot.name) settings")
+            .buttonStyle(MeepleQuietButtonStyle())
+            .help("Edit \(chat.bot.name): name, look, connectors, memory")
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(LinearGradient(colors: [Color(hex: chat.bot.colorHex).opacity(0.14), .clear],
-                                   startPoint: .leading, endPoint: .trailing))
+        .padding(.horizontal, 18)
+        .frame(height: 52)
+    }
+
+    private func banner<Trailing: View>(_ icon: String, _ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(MeepleTheme.muted)
+                Text(text)
+                Spacer()
+                trailing()
+            }
+            .font(.system(size: 12.5))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(MeepleTheme.field)
+            Hairline()
+        }
     }
 
     private var apiKeyBanner: some View {
-        HStack {
-            Image(systemName: "key.fill")
-            Text("Add your xAI API key to start chatting.")
-            Spacer()
-            SettingsLink { Text("Open Settings") }
+        banner("key", "Add your xAI API key to start chatting.") {
+            SettingsLink { Text("Open Settings") }.buttonStyle(MeepleButtonStyle())
         }
-        .font(.callout)
-        .padding(10)
-        .background(Color.yellow.opacity(0.18))
     }
 
     private var pausedBanner: some View {
-        HStack {
-            Image(systemName: "pause.circle.fill")
-            Text("Meeple is paused. Nothing streams and no tools run.")
-            Spacer()
-            Button("Resume All") { model.resumeAll() }
+        banner("pause", "Meeple is paused. Nothing streams and no tools run.") {
+            Button("Resume All") { model.resumeAll() }.buttonStyle(MeepleButtonStyle())
         }
-        .font(.callout)
-        .padding(10)
-        .background(Color.orange.opacity(0.18))
     }
 
     private var botPausedBanner: some View {
-        HStack {
-            Image(systemName: "pause.circle.fill")
-            Text(chat.pauseReason ?? "\(chat.bot.name) is paused.")
-            Spacer()
-            Button("Resume \(chat.bot.name)") { model.resumeBot(chat.bot.id) }
+        banner("pause", chat.pauseReason ?? "\(chat.bot.name) is paused.") {
+            Button("Resume \(chat.bot.name)") { model.resumeBot(chat.bot.id) }.buttonStyle(MeepleButtonStyle())
         }
-        .font(.callout)
-        .padding(10)
-        .background(Color.orange.opacity(0.18))
     }
 
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if chat.messages.isEmpty {
-                        Text("Say hello to \(chat.bot.name).")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 40)
+                        VStack(spacing: 10) {
+                            BotAvatar(bot: chat.bot, size: 52)
+                            Text("Say hello to \(chat.bot.name).").foregroundStyle(MeepleTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 60)
                     }
                     ForEach(chat.messages) { message in
                         Group {
@@ -104,14 +107,17 @@ struct ChatView: View {
                             } else if message.role == .tool {
                                 ToolResultRow(message: message)
                             } else {
-                                MessageBubble(message: message, tint: Color(hex: chat.bot.colorHex))
+                                MessageBubble(message: message)
                             }
                         }
                         .id(message.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(16)
+                .frame(maxWidth: 620)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: chat.messages) { _, _ in
                 proxy.scrollTo("bottom", anchor: .bottom)
@@ -121,64 +127,82 @@ struct ChatView: View {
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 8) {
             TextField("Message \(chat.bot.name)", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
+                .font(.system(size: 14))
                 .lineLimit(1...6)
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.3)))
+                .padding(.vertical, 4)
                 .onSubmit { chat.send() }
                 .disabled(chat.isPaused)
             if chat.isStreaming {
-                Button { chat.stop() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
+                Button { chat.stop() } label: { roundIcon("stop.fill") }
                     .buttonStyle(.plain)
                     .help("Stop")
             } else {
-                Button { chat.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                Button { chat.send() } label: { roundIcon("arrow.up").opacity(empty || chat.isPaused ? 0.4 : 1) }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(chat.isPaused || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(chat.isPaused || empty)
                     .help("Send (Return)")
             }
         }
-        .padding(12)
+        .padding(.leading, 14)
+        .padding(.trailing, 7)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
+        .frame(maxWidth: 620)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 18)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func roundIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(MeepleTheme.onAccent)
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(MeepleTheme.accent))
     }
 }
 
+/// User messages are bubbles on the right; bot replies are plain text.
 struct MessageBubble: View {
     let message: ChatMessage
-    let tint: Color
 
     var body: some View {
-        HStack {
-            if message.role == .user { Spacer(minLength: 60) }
-            VStack(alignment: .leading, spacing: 4) {
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 60)
+                Text(message.content.isEmpty ? "…" : message.content)
+                    .font(.system(size: 14))
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(MeepleTheme.bubble))
+                    .frame(maxWidth: 440, alignment: .trailing)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
                 if !message.content.isEmpty || message.toolCalls == nil {
-                    bubble
+                    Text(message.content.isEmpty ? "…" : message.content)
+                        .font(.system(size: 14))
+                        .lineSpacing(7)
+                        .textSelection(.enabled)
+                        .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
                 }
                 if let calls = message.toolCalls, !calls.isEmpty {
                     Label("Asked to use: " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(MeepleTheme.muted)
                 }
             }
-            if message.role != .user { Spacer(minLength: 60) }
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var bubble: some View {
-            Text(message.content.isEmpty ? "…" : message.content)
-                .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 12).fill(background))
-                .foregroundStyle(message.isError ? Color.red : Color.primary)
-    }
-
-    private var background: Color {
-        if message.isError { return Color.red.opacity(0.1) }
-        return message.role == .user ? tint.opacity(0.22) : Color.secondary.opacity(0.12)
     }
 }
 
@@ -194,9 +218,8 @@ struct ToolResultRow: View {
         } icon: {
             Image(systemName: "gearshape")
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.leading, 4)
+        .font(.system(size: 12))
+        .foregroundStyle(MeepleTheme.muted)
     }
 }
 
@@ -209,28 +232,43 @@ struct ApprovalCard: View {
     var body: some View {
         let info = message.approval
         let pending = info?.status == .pending && chat.pendingApprovalIDs.contains(message.id)
-        VStack(alignment: .leading, spacing: 8) {
-            Label("\(chat.bot.name) wants to use “\(info?.toolName ?? "a tool")”", systemImage: "hand.raised.fill")
-                .font(.headline)
-            Text(info?.summary ?? "")
-                .font(.callout)
-                .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 9) {
+            Label("\(chat.bot.name) wants to use “\(info?.toolName ?? "a tool")”", systemImage: "lock")
+                .font(.system(size: 13, weight: .semibold))
+            if let summary = info?.summary, !summary.isEmpty {
+                Text(summary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .textSelection(.enabled)
+            }
+            if let args = info?.arguments, !args.isEmpty {
+                Text(args)
+                    .font(.system(size: 12, design: .monospaced))
+                    .textSelection(.enabled)
+                    .lineLimit(8)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+            }
             if pending {
-                HStack {
-                    Button("Deny", role: .cancel) { chat.deny(message.id) }
+                HStack(spacing: 6) {
+                    Spacer()
+                    Button("Deny") { chat.deny(message.id) }
+                        .buttonStyle(MeepleButtonStyle())
                     Button("Approve") { chat.approve(message.id) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(MeepleButtonStyle(primary: true))
                 }
             } else {
                 Text(info?.status.label ?? "")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(info?.status == .approved ? Color.green : Color.secondary)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(MeepleTheme.muted)
             }
         }
-        .padding(12)
-        .frame(maxWidth: 460, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(pending ? 0.16 : 0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.5)))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 560, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(pending ? MeepleTheme.pastel.opacity(0.7) : MeepleTheme.hairline))
     }
 }
 
@@ -248,9 +286,8 @@ struct NoticeRow: View {
                     .buttonStyle(.link)
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.leading, 4)
+        .font(.system(size: 12))
+        .foregroundStyle(MeepleTheme.muted)
     }
 }
 
@@ -261,13 +298,15 @@ struct BotMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("From bot \(message.team?.otherBotName ?? "?") — not from you", systemImage: "person.2")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(MeepleTheme.muted)
             Text(message.content)
+                .font(.system(size: 14))
                 .textSelection(.enabled)
         }
-        .padding(10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(MeepleTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }

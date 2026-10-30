@@ -2,24 +2,52 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
+/// "system", "light" or "dark" (Appearance button in the sidebar).
+enum AppearanceChoice: String, CaseIterable {
+    case system, light, dark
+    var title: String { rawValue.capitalized }
+    var scheme: ColorScheme? { self == .light ? .light : self == .dark ? .dark : nil }
+}
+
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
+    @AppStorage("meeple.appearance") private var appearance = AppearanceChoice.system.rawValue
+
+    /// Below this width the Team Activity panel hides.
+    static let teamPanelMinWindowWidth: CGFloat = 1000
 
     var body: some View {
-        NavigationSplitView {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-        } detail: {
-            if let id = model.selectedBotID, let chat = model.chat(for: id) {
-                ChatView(chat: chat)
-                    .id(id)
-            } else {
-                EmptyStateView()
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                SidebarView()
+                    .frame(width: 232)
+                Hairline(vertical: true)
+                Group {
+                    if let id = model.selectedBotID, let chat = model.chat(for: id) {
+                        ChatView(chat: chat)
+                            .id(id)
+                    } else {
+                        EmptyStateView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if geo.size.width >= Self.teamPanelMinWindowWidth {
+                    Hairline(vertical: true)
+                    TeamActivityPanel(router: model.router)
+                        .frame(width: 264)
+                }
             }
         }
+        .background(MeepleTheme.window)
+        .foregroundStyle(MeepleTheme.text)
+        .tint(MeepleTheme.accent)
+        .ignoresSafeArea(.container, edges: .top)
+        .preferredColorScheme(AppearanceChoice(rawValue: appearance)?.scheme)
         .sheet(item: $ui.botSettings) { request in
-            BotSettingsView(model: model, request: request) { ui.connectorsOpen = true }
+            BotSettingsView(model: model, request: request,
+                            onManageConnectors: { ui.connectorsOpen = true },
+                            onDelete: { ui.confirmingDelete = $0 })
         }
         .sheet(item: $ui.teamFeed) { request in
             TeamFeedView(router: model.router, focus: request.focus)
@@ -85,14 +113,13 @@ struct EmptyStateView: View {
     @EnvironmentObject var ui: UIState
 
     var body: some View {
-        VStack(spacing: 14) {
-            Text("Meeple")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
+        VStack(spacing: 12) {
+            BotAvatar(colorHex: BotPalette.offWhite, icon: MeepleIcon.default.string, size: 52)
+            Text("Meeple").font(.system(size: 15, weight: .semibold))
             Text("Make a bot, give it a job, and start chatting.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MeepleTheme.muted)
             Button("New Bot…") { ui.editor = .create }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(MeepleButtonStyle(primary: true))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
