@@ -122,7 +122,7 @@ final class ProviderTests: XCTestCase {
         _ = try await collect(provider.stream(ChatRequest(messages: history, model: "m", tools: tools)))
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(MockURLProtocol.lastBody)) as? [String: Any])
         let sentTools = try XCTUnwrap(json["tools"] as? [[String: Any]])
-        XCTAssertEqual(sentTools.count, 4)
+        XCTAssertEqual(sentTools.count, 5)  // remember, forget, get_current_time, write_note_file, message_bot
         XCTAssertEqual(sentTools[0]["type"] as? String, "function")
         let fn = try XCTUnwrap(sentTools[0]["function"] as? [String: Any])
         XCTAssertEqual(fn["name"] as? String, "remember")
