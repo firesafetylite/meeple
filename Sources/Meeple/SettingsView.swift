@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var modelName = ""
     @State private var baseURL = ""
     @State private var status: String?
+    @State private var limits = TeamLimits()
 
     var body: some View {
         Form {
@@ -39,6 +40,19 @@ struct SettingsView: View {
                     catch { status = error.localizedDescription }
                 }
             }
+            Section("Team and daily budget") {
+                Stepper("Hand-offs per task: \(limits.maxHopsPerTask)", value: $limits.maxHopsPerTask, in: 1...50)
+                Stepper("Messages per bot per hour: \(limits.maxSendsPerHour)", value: $limits.maxSendsPerHour, in: 1...1000)
+                Stepper("Same message allowed between two bots: \(limits.loopRepeatLimit)×", value: $limits.loopRepeatLimit, in: 1...20)
+                TextField("Model requests per day (0 = no cap)", value: $limits.dailyRequestLimit, format: .number)
+                TextField("Estimated tokens per day (0 = no cap)", value: $limits.dailyTokenLimit, format: .number)
+                Text("Today: \(model.usage.usage.requests) requests, about \(model.usage.usage.tokens) tokens.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Save Limits") {
+                    do { try model.updateLimits(limits); limits = model.settings.limits; status = "Limits saved." }
+                    catch { status = error.localizedDescription }
+                }
+            }
             if let status {
                 Text(status).font(.callout).foregroundStyle(.secondary)
             }
@@ -49,6 +63,7 @@ struct SettingsView: View {
         .onAppear {
             modelName = model.settings.model
             baseURL = model.settings.baseURL
+            limits = model.settings.limits
             model.refreshAPIKeyState()
         }
     }

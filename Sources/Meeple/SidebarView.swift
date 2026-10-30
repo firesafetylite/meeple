@@ -42,6 +42,12 @@ struct SidebarView: View {
                 .help(model.isPaused ? "Resume all bots (⇧⌘P)" : "Pause All: stop every reply and block tools (⇧⌘P)")
             }
             ToolbarItem {
+                Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: {
+                    Label("Team Feed", systemImage: "person.2.wave.2")
+                }
+                .help("Team feed: every message between bots (⇧⌘T)")
+            }
+            ToolbarItem {
                 Button { ui.editor = .create } label: {
                     Label("New Bot", systemImage: "plus")
                 }

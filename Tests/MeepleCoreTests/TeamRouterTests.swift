@@ -319,4 +319,12 @@ final class TeamRouterTests: XCTestCase {
         XCTAssertEqual(threads[0].status, .stopped)
         XCTAssertEqual(threads[0].blocked.count, 1)
     }
+
+    func testOfflineDemoCanAskATeammate() async throws {
+        let (_, _, chatA, chatB) = try pair(a: FakeChatProvider(), b: FakeChatProvider())
+        chatA.send(text: "ask B: summarize my week")
+        await chatA.waitForReply()
+        XCTAssertEqual(chatB.messages.last?.content, "(offline demo) A teammate asked: summarize my week")
+        XCTAssertTrue(toolResult(chatA)?.contains("A teammate asked: summarize my week") == true)
+    }
 }

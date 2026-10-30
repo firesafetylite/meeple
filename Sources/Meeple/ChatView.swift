@@ -13,7 +13,7 @@ struct ChatView: View {
             if !model.hasAPIKey && ProcessInfo.processInfo.environment["MEEPLE_FAKE_PROVIDER"] != "1" {
                 apiKeyBanner
             }
-            if model.isPaused { pausedBanner }
+            if model.isPaused { pausedBanner } else if chat.isPaused { botPausedBanner }
             messagesList
             Divider()
             composer
@@ -63,6 +63,18 @@ struct ChatView: View {
         .background(Color.orange.opacity(0.18))
     }
 
+    private var botPausedBanner: some View {
+        HStack {
+            Image(systemName: "pause.circle.fill")
+            Text(chat.pauseReason ?? "\(chat.bot.name) is paused.")
+            Spacer()
+            Button("Resume \(chat.bot.name)") { model.resumeBot(chat.bot.id) }
+        }
+        .font(.callout)
+        .padding(10)
+        .background(Color.orange.opacity(0.18))
+    }
+
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -77,6 +89,10 @@ struct ChatView: View {
                         Group {
                             if message.kind == .approval {
                                 ApprovalCard(message: message, chat: chat)
+                            } else if message.kind == .notice {
+                                NoticeRow(message: message) { task in ui.teamFeed = TeamFeedRequest(focus: task) }
+                            } else if message.isFromBot {
+                                BotMessageRow(message: message)
                             } else if message.role == .tool {
                                 ToolResultRow(message: message)
                             } else {
@@ -105,7 +121,7 @@ struct ChatView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.3)))
                 .onSubmit { chat.send() }
-                .disabled(model.isPaused)
+                .disabled(chat.isPaused)
             if chat.isStreaming {
                 Button { chat.stop() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
                     .buttonStyle(.plain)
@@ -114,7 +130,7 @@ struct ChatView: View {
                 Button { chat.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(model.isPaused || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(chat.isPaused || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help("Send (Return)")
             }
         }
@@ -207,5 +223,43 @@ struct ApprovalCard: View {
         .frame(maxWidth: 460, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(pending ? 0.16 : 0.07)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.5)))
+    }
+}
+
+/// A small line for the user: a hand-off, a limit, a pause. Links to the Team feed thread.
+struct NoticeRow: View {
+    let message: ChatMessage
+    let openThread: (UUID) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.triangle.branch")
+            Text(message.content).textSelection(.enabled).lineLimit(3)
+            if let task = message.team?.taskID {
+                Button("View thread") { openThread(task) }
+                    .buttonStyle(.link)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 4)
+    }
+}
+
+/// A message another bot sent through the router. Clearly not from the user.
+struct BotMessageRow: View {
+    let message: ChatMessage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("From bot \(message.team?.otherBotName ?? "?") — not from you", systemImage: "person.2")
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
+            Text(message.content)
+                .textSelection(.enabled)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }

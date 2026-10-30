@@ -37,6 +37,8 @@ struct MeepleApp: App {
                     if let id = model.selectedBotID { ui.memoryFor = BotRef(id: id) }
                 }
                 .disabled(model.selectedBotID == nil)
+                Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
             }
         }
 
@@ -67,6 +69,13 @@ final class UIState: ObservableObject {
     @Published var confirmingDelete: UUID?
     /// The bot whose Memory sheet is open.
     @Published var memoryFor: BotRef?
+    /// The Team feed sheet, optionally scrolled to one task.
+    @Published var teamFeed: TeamFeedRequest?
+}
+
+struct TeamFeedRequest: Identifiable, Equatable {
+    let id = UUID()
+    let focus: UUID?
 }
 
 struct BotRef: Identifiable, Equatable {

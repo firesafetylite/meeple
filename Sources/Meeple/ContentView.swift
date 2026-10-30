@@ -22,6 +22,10 @@ struct ContentView: View {
                 MemoryView(bot: bot, memory: memory)
             }
         }
+        .sheet(item: $ui.teamFeed) { request in
+            TeamFeedView(router: model.router, focus: request.focus)
+                .environmentObject(model)
+        }
         .sheet(item: $ui.editor) { editor in
             BotEditorSheet(editor: editor)
                 .environmentObject(model)

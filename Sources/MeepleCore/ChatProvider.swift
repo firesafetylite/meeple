@@ -192,7 +192,7 @@ public struct OpenAICompatibleProvider: ChatProvider {
 
 /// Offline provider for tests and demos (set MEEPLE_FAKE_PROVIDER=1).
 /// Echoes back, and understands a few commands so tools can be tried without a key:
-/// "remember …", "forget …", "time", "write file …".
+/// "remember …", "forget …", "time", "write file …", "ask <bot>: <task>".
 public struct FakeChatProvider: ChatProvider {
     public let id = "fake"
     public var pieces: [String]?
@@ -226,6 +226,14 @@ public struct FakeChatProvider: ChatProvider {
         }
         if lower == "time", toolNames.contains("get_current_time") {
             return call("get_current_time", [:])
+        }
+        if lower.hasPrefix("ask "), toolNames.contains("message_bot"), let colon = text.firstIndex(of: ":") {
+            let name = text[text.index(text.startIndex, offsetBy: 4)..<colon].trimmingCharacters(in: .whitespaces)
+            let task = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            return call("message_bot", ["to": .string(name), "message": .string(task)])
+        }
+        if text.hasPrefix("<bot_message"), let start = text.range(of: "\n---\n"), let end = text.range(of: "\n</bot_message>") {
+            return [.text("(offline demo) A teammate asked: "), .text(String(text[start.upperBound..<end.lowerBound]))]
         }
         if lower.hasPrefix("write file "), toolNames.contains("write_note_file") {
             return call("write_note_file", ["filename": "demo", "text": .string(String(text.dropFirst(11)))])
