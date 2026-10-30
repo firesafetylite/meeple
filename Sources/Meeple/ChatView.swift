@@ -89,6 +89,59 @@ struct ChatView: View {
         return calls.allSatisfy { $0.name == "message_bot" }
     }
 
+    // MARK: Bot conversations collapse into one line
+
+    enum ChatItem: Identifiable {
+        case message(ChatMessage)
+        case collapsed(CollapsedConversation)
+        var id: UUID {
+            switch self {
+            case .message(let m): return m.id
+            case .collapsed(let c): return c.id
+            }
+        }
+        var lastMessage: ChatMessage? {
+            if case .message(let m) = self { return m }
+            return nil
+        }
+    }
+
+    /// Runs of two or more bot-to-bot messages in the same task become one "N messages with A and B" line.
+    static func collapseConversations(_ messages: [ChatMessage]) -> [ChatItem] {
+        var items: [ChatItem] = []
+        var run: [ChatMessage] = []
+        var runTask: UUID?
+        var runOther: String?
+
+        func flush() {
+            if run.count >= 2, let task = runTask, let other = runOther {
+                items.append(.collapsed(CollapsedConversation(id: run[0].id, taskID: task, otherName: other,
+                                                              count: run.count, date: run[0].date)))
+            } else {
+                items.append(contentsOf: run.map { .message($0) })
+            }
+            run = []; runTask = nil; runOther = nil
+        }
+
+        for m in messages {
+            let teamRow = (m.kind == .notice && m.team != nil) || m.isFromBot
+            if teamRow, let team = m.team {
+                if runTask != nil && runTask != team.taskID { flush() }
+                runTask = team.taskID; runOther = team.otherBotName
+                run.append(m)
+            } else if !run.isEmpty, m.role == .tool, m.toolName == "message_bot" {
+                run.append(m)
+            } else if !run.isEmpty, run.last?.isFromBot == true, m.role == .assistant, m.kind == .text, !m.isError {
+                run.append(m)   // this bot's own answer to the incoming message
+            } else {
+                flush()
+                items.append(.message(m))
+            }
+        }
+        flush()
+        return items
+    }
+
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -102,24 +155,36 @@ struct ChatView: View {
                         .padding(.top, 60)
                     }
                     let visible = chat.messages.filter { !Self.rendersNothing($0) }
-                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, message in
-                        let prevIsUser = index > 0 && visible[index - 1].role == .user && visible[index - 1].kind == .text
-                        let isUser = message.role == .user && message.kind == .text
-                        Group {
-                            if message.kind == .approval {
-                                ApprovalCard(message: message, chat: chat)
-                            } else if message.kind == .notice {
-                                NoticeRow(message: message) { task in ui.teamFeed = TeamFeedRequest(focus: task) }
-                            } else if message.isFromBot {
-                                BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded)
-                            } else if message.role == .tool {
-                                ToolResultRow(message: message, expanded: botMessagesExpanded)
-                            } else {
-                                MessageBubble(message: message)
+                    let items = Self.collapseConversations(visible)
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        switch item {
+                        case .collapsed(let convo):
+                            CollapsedConversationRow(convo: convo, me: chat.bot, bots: model.bots) { task in
+                                ui.teamFeed = TeamFeedRequest(focus: task)
                             }
+                            .padding(.top, index == 0 ? 0 : 14)
+                            .padding(.bottom, 6)
+                            .id(item.id)
+                        case .message(let message):
+                            let prev = index > 0 ? items[index - 1].lastMessage : nil
+                            let prevIsUser = prev.map { $0.role == .user && $0.kind == .text } ?? false
+                            let isUser = message.role == .user && message.kind == .text
+                            Group {
+                                if message.kind == .approval {
+                                    ApprovalCard(message: message, chat: chat)
+                                } else if message.kind == .notice {
+                                    NoticeRow(message: message) { task in ui.teamFeed = TeamFeedRequest(focus: task) }
+                                } else if message.isFromBot {
+                                    BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded)
+                                } else if message.role == .tool {
+                                    ToolResultRow(message: message, expanded: botMessagesExpanded)
+                                } else {
+                                    MessageBubble(message: message)
+                                }
+                            }
+                            .padding(.top, index == 0 ? 0 : (prev == nil || prevIsUser == isUser ? 0 : 10))
+                            .id(message.id)
                         }
-                        .padding(.top, index == 0 ? 0 : (prevIsUser == isUser ? 0 : 10))
-                        .id(message.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -315,6 +380,65 @@ struct ApprovalCard: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(pending ? MeepleTheme.pastel.opacity(0.7) : MeepleTheme.hairline))
+    }
+}
+
+struct CollapsedConversation: Identifiable {
+    let id: UUID
+    let taskID: UUID
+    let otherName: String
+    let count: Int
+    let date: Date
+}
+
+/// "7 messages with (A) and (B)", with the time above. Opens the conversation in the Team Feed.
+struct CollapsedConversationRow: View {
+    let convo: CollapsedConversation
+    let me: Bot
+    let bots: [Bot]
+    let open: (UUID) -> Void
+
+    private var other: Bot? { bots.first { $0.name.caseInsensitiveCompare(convo.otherName) == .orderedSame } }
+
+    private var timeLabel: String {
+        let f = DateFormatter()
+        let cal = Calendar.current
+        f.dateFormat = "h:mm a"
+        let time = f.string(from: convo.date)
+        if cal.isDateInToday(convo.date) { return "Today \(time)" }
+        if cal.isDateInYesterday(convo.date) { return "Yesterday \(time)" }
+        f.dateFormat = "MMM d, h:mm a"
+        return f.string(from: convo.date)
+    }
+
+    private func chip(_ name: String, _ bot: Bot?) -> some View {
+        HStack(spacing: 5) {
+            if let bot { BotAvatar(bot: bot, size: 20, awake: nil) }
+            Text(name).foregroundStyle(MeepleTheme.text.opacity(0.9))
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(timeLabel)
+                .font(.system(size: 14))
+                .foregroundStyle(MeepleTheme.muted)
+            Button { open(convo.taskID) } label: {
+                HStack(spacing: 6) {
+                    Text("\(convo.count) messages with")
+                    chip(me.name, me)
+                    Text("and")
+                    chip(convo.otherName, other)
+                }
+                .font(.system(size: 16))
+                .foregroundStyle(MeepleTheme.muted)
+                .lineLimit(1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open this conversation in Team Feed")
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
