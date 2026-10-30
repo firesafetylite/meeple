@@ -21,18 +21,18 @@ public struct BotAvatar: View {
     let colorHex: String
     let icon: MeepleIcon
     var size: CGFloat
-    /// When true the face glances around every few seconds.
-    var lookingAround = false
+    /// nil: a still face. true: awake and glancing around. false: asleep, eyes closed, breathing slowly.
+    var awake: Bool?
 
-    public init(colorHex: String, icon: String, size: CGFloat = 28, lookingAround: Bool = false) {
-        self.lookingAround = lookingAround
+    public init(colorHex: String, icon: String, size: CGFloat = 28, awake: Bool? = nil) {
+        self.awake = awake
         self.colorHex = colorHex
         self.icon = MeepleIcon.migrate(icon)
         self.size = size
     }
 
-    public init(bot: Bot, size: CGFloat = 28, lookingAround: Bool = false) {
-        self.init(colorHex: bot.colorHex, icon: bot.icon, size: size, lookingAround: lookingAround)
+    public init(bot: Bot, size: CGFloat = 28, awake: Bool? = nil) {
+        self.init(colorHex: bot.colorHex, icon: bot.icon, size: size, awake: awake)
     }
 
     public static func fill(for hex: String) -> (Color, Color) {
@@ -42,12 +42,14 @@ public struct BotAvatar: View {
 
     public var body: some View {
         let (fill, face) = Self.fill(for: colorHex)
-        if lookingAround {
+        if let awake {
             TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
                 MeepleIconView(icon: icon, color: fill, faceColor: face,
-                               lookOffset: LookAround.offset(at: context.date.timeIntervalSinceReferenceDate),
-                               eyeOpenness: LookAround.eyeOpenness(at: context.date.timeIntervalSinceReferenceDate))
+                               lookOffset: awake ? LookAround.offset(at: t) : .zero,
+                               eyeOpenness: awake ? LookAround.eyeOpenness(at: t) : 0)
                     .frame(width: size, height: size)
+                    .scaleEffect(awake ? 1 : 1 + 0.035 * sin(t * 1.5), anchor: .bottom)
             }
             .accessibilityHidden(true)
         } else {
@@ -103,5 +105,18 @@ public struct ThinkingDots: View {
             .frame(height: 16)
         }
         .accessibilityLabel("Thinking")
+    }
+}
+
+/// The green dot when a bot is working, a grey one when it is asleep.
+public struct StatusDot: View {
+    let awake: Bool
+    var size: CGFloat
+    public init(awake: Bool, size: CGFloat = 6) { self.awake = awake; self.size = size }
+    public var body: some View {
+        Circle()
+            .fill(awake ? Color(red: 0.40, green: 0.80, blue: 0.50) : MeepleTheme.muted.opacity(0.6))
+            .frame(width: size, height: size)
+            .animation(.easeInOut(duration: 0.3), value: awake)
     }
 }

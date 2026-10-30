@@ -24,13 +24,11 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            BotAvatar(bot: chat.bot, size: 28, lookingAround: !chat.isPaused)
+            BotAvatar(bot: chat.bot, size: 28, awake: chat.isStreaming)
             VStack(alignment: .leading, spacing: 1) {
                 Text(chat.bot.name).font(.system(size: 14, weight: .semibold))
                 HStack(spacing: 5) {
-                    Circle()
-                        .fill(chat.isPaused || model.isPaused ? MeepleTheme.muted : Color(red: 0.40, green: 0.80, blue: 0.50))
-                        .frame(width: 6, height: 6)
+                    StatusDot(awake: chat.isStreaming)
                     if !chat.bot.job.isEmpty {
                         Text(chat.bot.job).lineLimit(1)
                     } else {
@@ -94,16 +92,19 @@ struct ChatView: View {
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     if chat.messages.isEmpty {
                         VStack(spacing: 10) {
-                            BotAvatar(bot: chat.bot, size: 52)
+                            BotAvatar(bot: chat.bot, size: 52, awake: chat.isStreaming)
                             Text("Say hello to \(chat.bot.name).").foregroundStyle(MeepleTheme.muted)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                     }
-                    ForEach(chat.messages.filter { !Self.rendersNothing($0) }) { message in
+                    let visible = chat.messages.filter { !Self.rendersNothing($0) }
+                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, message in
+                        let prevIsUser = index > 0 && visible[index - 1].role == .user && visible[index - 1].kind == .text
+                        let isUser = message.role == .user && message.kind == .text
                         Group {
                             if message.kind == .approval {
                                 ApprovalCard(message: message, chat: chat)
@@ -117,6 +118,7 @@ struct ChatView: View {
                                 MessageBubble(message: message)
                             }
                         }
+                        .padding(.top, index == 0 ? 0 : (prevIsUser == isUser ? 0 : 10))
                         .id(message.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -188,7 +190,7 @@ struct MessageBubble: View {
     var body: some View {
         if message.role == .user {
             HStack {
-                Spacer(minLength: 60)
+                Spacer(minLength: 50)
                 Text(message.content.isEmpty ? "…" : message.content)
                     .font(.system(size: 14))
                     .textSelection(.enabled)
@@ -196,7 +198,7 @@ struct MessageBubble: View {
                     .padding(.horizontal, 13)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
-                    .frame(maxWidth: ChatLayout.columnWidth * 0.78, alignment: .trailing)
+                    .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else {
             HStack {
@@ -215,14 +217,14 @@ struct MessageBubble: View {
                     if let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty {
                         Label("Using " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
                             .font(.system(size: 12))
-                            .foregroundStyle(MeepleTheme.muted)
+                            .foregroundStyle(MeepleTheme.text.opacity(0.7))
                     }
                 }
                 .padding(.horizontal, 13)
                 .padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
-                .frame(maxWidth: ChatLayout.columnWidth * 0.85, alignment: .leading)
-                Spacer(minLength: 40)
+                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+                Spacer(minLength: 50)
             }
         }
     }

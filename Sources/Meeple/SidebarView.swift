@@ -29,7 +29,7 @@ struct SidebarView: View {
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(visibleBots) { bot in
-                        BotRow(bot: bot, selected: ui.teamFeed == nil && bot.id == model.selectedBotID) { ui.teamFeed = nil; model.select(bot.id) }
+                        BotRow(bot: bot, chat: model.chat(for: bot.id), selected: ui.teamFeed == nil && bot.id == model.selectedBotID) { ui.teamFeed = nil; model.select(bot.id) }
                             .contextMenu {
                                 Button("Rename…") {
                                     ui.renameText = bot.name
@@ -95,16 +95,32 @@ struct SidebarView: View {
     }
 }
 
+/// The row's face and dot watch the bot's chat so they wake up while it works.
+struct LiveBotAvatar: View {
+    let bot: Bot
+    @ObservedObject var chat: ChatViewModel
+    var body: some View {
+        BotAvatar(bot: bot, size: 36, awake: chat.isStreaming || chat.isWaitingForApproval)
+            .overlay(alignment: .bottomTrailing) {
+                StatusDot(awake: chat.isStreaming || chat.isWaitingForApproval, size: 9)
+                    .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 2))
+                    .offset(x: 3, y: 3)
+            }
+    }
+}
+
 struct BotRow: View {
     let bot: Bot
+    let chat: ChatViewModel?
     let selected: Bool
     let select: () -> Void
 
     var body: some View {
         Button(action: select) {
             HStack(spacing: 9) {
-                BotAvatar(bot: bot, size: 24)
+                if let chat { LiveBotAvatar(bot: bot, chat: chat) } else { BotAvatar(bot: bot, size: 36, awake: false) }
                 Text(bot.name)
+                    .font(.system(size: 14, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundStyle(MeepleTheme.text)
@@ -117,9 +133,9 @@ struct BotRow: View {
                         .accessibilityLabel("Unread")
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? MeepleTheme.selection : .clear))
+            .padding(.horizontal, 10)
+            .frame(height: 54)
+            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
