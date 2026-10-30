@@ -62,7 +62,7 @@ public enum MeepleGeometry {
         return f
     }
 
-    public static let faceLineWidth: CGFloat = 3
+    public static let faceLineWidth: CGFloat = 3.8
 
     /// Eye centres in the 48-unit space, for the awake face where the eyes are open.
     public static func eyeCenters(_ body: MeepleIcon.Body) -> [CGPoint] {
@@ -131,9 +131,16 @@ public struct MeepleIconView: View {
             if let open = eyeOpenness {
                 ctx.stroke(MeepleGeometry.mouth(icon.body).applying(shift).applying(t), with: .color(faceColor), style: style)
                 for c in MeepleGeometry.eyeCenters(icon.body) {
-                    let h = 7.0 * max(open, 0.12), w = 4.6
-                    let r = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
-                    ctx.fill(Path(ellipseIn: r).applying(shift).applying(t), with: .color(faceColor))
+                    let w = 6.4, h = 9.6 * open
+                    if h < 3.4 {
+                        // Closed: a thick rounded line.
+                        var line = Path(); line.move(to: CGPoint(x: c.x - w / 2 + 1.2, y: c.y)); line.addLine(to: CGPoint(x: c.x + w / 2 - 1.2, y: c.y))
+                        ctx.stroke(line.applying(shift).applying(t), with: .color(faceColor),
+                                   style: StrokeStyle(lineWidth: 3.6 * t.a, lineCap: .round))
+                    } else {
+                        let r = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+                        ctx.fill(Path(ellipseIn: r).applying(shift).applying(t), with: .color(faceColor))
+                    }
                 }
             } else {
                 ctx.stroke(MeepleGeometry.face(icon.body).applying(shift).applying(t), with: .color(faceColor), style: style)

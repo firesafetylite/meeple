@@ -67,8 +67,10 @@ private enum FeedText {
         let first = thread.exchanges.first?.request ?? thread.blocked.first
         let text = (first?.text ?? "Conversation").trimmingCharacters(in: .whitespacesAndNewlines)
         var line = text.split(separator: "\n").first.map(String.init) ?? text
-        if let dot = line.firstIndex(where: { ".!?".contains($0) }), line.distance(from: line.startIndex, to: dot) > 12 {
-            line = String(line[..<dot])
+        for stop in [". ", "! ", "? "] {
+            if let r = line.range(of: stop), line.distance(from: line.startIndex, to: r.lowerBound) > 12 {
+                line = String(line[..<r.lowerBound])
+            }
         }
         line = line.trimmingCharacters(in: .whitespaces)
         if line.count > 60 { line = String(line.prefix(57)) + "…" }
@@ -80,13 +82,14 @@ private enum FeedText {
         for m in thread.exchanges.flatMap({ [$0.request] + ($0.reply.map { [$0] } ?? []) }) + thread.blocked {
             for n in [m.fromName, m.toName] where !n.isEmpty && !names.contains(n) { names.append(n) }
         }
-        return names.joined(separator: " and ")
+        if names.count <= 2 { return names.joined(separator: " and ") }
+        return names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
     }
 
     static func status(_ thread: TeamThread) -> (String, Color) {
         switch thread.status {
-        case .waiting: return ("Waiting for a reply", MeepleTheme.pastel)
-        case .done: return ("Replied", MeepleTheme.muted)
+        case .waiting: return ("Waiting for a reply", Color(red: 0.85, green: 0.62, blue: 0.20))
+        case .done: return ("Replied", Color(red: 0.40, green: 0.75, blue: 0.50))
         case .stopped: return ("Stopped", MeepleTheme.danger)
         }
     }
@@ -97,7 +100,7 @@ private struct ThreadRow: View {
 
     var body: some View {
         let (label, color) = FeedText.status(thread)
-        let count = thread.exchanges.reduce(0) { $0 + ($1.reply == nil ? 1 : 2) }
+        let count = thread.exchanges.reduce(0) { $0 + ($1.reply == nil ? 1 : 2) } + thread.blocked.count
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 15))
@@ -110,13 +113,14 @@ private struct ThreadRow: View {
                     .multilineTextAlignment(.leading)
                 Text(FeedText.people(thread))
                     .font(.system(size: 12))
-                    .foregroundStyle(MeepleTheme.muted)
+                    .foregroundStyle(MeepleTheme.text.opacity(0.65))
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     Circle().fill(color).frame(width: 6, height: 6)
-                    Text("\(label) · \(count) message\(count == 1 ? "" : "s") · \(thread.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                    Text("\(label) · \(count) message\(count == 1 ? "" : "s") · \(thread.updatedAt.formatted(.dateTime.month().day().hour().minute()))")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(MeepleTheme.muted)
+                        .foregroundStyle(MeepleTheme.text.opacity(0.65))
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -151,13 +155,14 @@ private struct ConversationView: View {
                 .buttonStyle(MeepleQuietButtonStyle())
                 VStack(alignment: .leading, spacing: 1) {
                     Text(FeedText.summary(thread)).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(FeedText.people(thread)).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                    Text(FeedText.people(thread)).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.text.opacity(0.65)).lineLimit(1)
                 }
                 Spacer()
             }
             .padding(.horizontal, 18)
             .frame(height: 52)
             Hairline()
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, m in
@@ -165,11 +170,15 @@ private struct ConversationView: View {
                         FeedBubble(message: m, fromStarter: m.fromBotID == starter, showName: !sameAsPrev)
                             .padding(.top, index == 0 || sameAsPrev ? 0 : 10)
                     }
+                    Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: ChatLayout.columnWidth)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
+            }
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: messages.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
             }
         }
     }

@@ -42,14 +42,21 @@ public struct BotAvatar: View {
 
     public var body: some View {
         let (fill, face) = Self.fill(for: colorHex)
-        if let awake {
+        if awake == false {
+            MeepleIconView(icon: icon, color: fill, faceColor: face, eyeOpenness: 0)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else if awake == true {
             TimelineView(.animation) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
+                let m = BotMotion.pose(for: icon.body, at: t, awake: true)
                 MeepleIconView(icon: icon, color: fill, faceColor: face,
-                               lookOffset: awake ? LookAround.offset(at: t) : .zero,
-                               eyeOpenness: awake ? LookAround.eyeOpenness(at: t) : 0)
+                               lookOffset: LookAround.offset(at: t + m.phase),
+                               eyeOpenness: LookAround.eyeOpenness(at: t + m.phase))
                     .frame(width: size, height: size)
-                    .scaleEffect(awake ? 1 : 1 + 0.035 * sin(t * 1.5), anchor: .bottom)
+                    .scaleEffect(x: m.scaleX, y: m.scaleY, anchor: .bottom)
+                    .rotationEffect(.degrees(m.rotation), anchor: m.anchor)
+                    .offset(x: m.dx * size, y: m.dy * size)
             }
             .accessibilityHidden(true)
         } else {
@@ -115,8 +122,41 @@ public struct StatusDot: View {
     public init(awake: Bool, size: CGFloat = 6) { self.awake = awake; self.size = size }
     public var body: some View {
         Circle()
-            .fill(awake ? Color(red: 0.40, green: 0.80, blue: 0.50) : MeepleTheme.muted.opacity(0.6))
+            .fill(awake ? Color(red: 0.40, green: 0.80, blue: 0.50) : MeepleTheme.muted)
             .frame(width: size, height: size)
             .animation(.easeInOut(duration: 0.3), value: awake)
+    }
+}
+
+/// Each kind of bot has its own way of moving: awake it is lively, asleep it only breathes in its own style.
+public enum BotMotion {
+    public struct Pose {
+        var scaleX: CGFloat = 1, scaleY: CGFloat = 1
+        var rotation: Double = 0
+        var dx: CGFloat = 0, dy: CGFloat = 0
+        var anchor: UnitPoint = .bottom
+        var phase: Double = 0
+    }
+
+    public static func pose(for body: MeepleIcon.Body, at t: Double, awake: Bool) -> Pose {
+        let k: Double = awake ? 1 : 0.35   // sleeping is calmer
+        var p = Pose()
+        switch body {
+        case .flower:   // sways like it is on a stem
+            p.rotation = 5 * k * sin(t * (awake ? 2.2 : 0.9)); p.anchor = .bottom; p.phase = 0
+        case .blob:     // squishes and bounces
+            let s = sin(t * (awake ? 4 : 1.3))
+            p.scaleX = 1 + 0.05 * k * s; p.scaleY = 1 - 0.07 * k * s; p.phase = 1.1
+        case .cloud:    // drifts side to side
+            p.dx = 0.05 * k * sin(t * (awake ? 1.6 : 0.6)); p.dy = -0.015 * k * sin(t * (awake ? 3.2 : 1.2)); p.phase = 2.3
+        case .star:     // pulses and twirls a little
+            let s = 1 + 0.06 * k * sin(t * (awake ? 3.4 : 1.1))
+            p.scaleX = s; p.scaleY = s; p.rotation = 4 * k * sin(t * (awake ? 1.3 : 0.5)); p.anchor = .center; p.phase = 3.4
+        case .ghost:    // floats up and down
+            p.dy = -0.06 * k * (sin(t * (awake ? 2.6 : 0.9)) + 1) / 2; p.phase = 4.5
+        case .bean:     // wobbles from side to side
+            p.rotation = 8 * k * sin(t * (awake ? 2.4 : 1.0)); p.anchor = .bottomLeading; p.phase = 5.6
+        }
+        return p
     }
 }

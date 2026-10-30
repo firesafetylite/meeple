@@ -49,26 +49,26 @@ struct SidebarView: View {
                     }
                     Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: {
                         HStack(spacing: 9) {
-                            Image(systemName: "text.alignleft").font(.system(size: 13)).frame(width: 24)
+                            Image(systemName: "text.alignleft").font(.system(size: 15)).frame(width: 36)
                             Text("Team Feed").foregroundStyle(MeepleTheme.text)
                             Spacer()
                         }
-                        .padding(.horizontal, 8)
-                        .frame(height: 36)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(ui.teamFeed != nil ? MeepleTheme.selection : Color.clear))
+                        .padding(.horizontal, 10)
+                        .frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(ui.teamFeed != nil ? MeepleTheme.selection : Color.clear))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Every message between bots (⇧⌘T)")
                     Button { ui.editor = .create } label: {
                         HStack(spacing: 9) {
-                            Image(systemName: "plus").font(.system(size: 13)).frame(width: 24)
+                            Image(systemName: "plus").font(.system(size: 15)).frame(width: 36)
                             Text("New Bot")
                             Spacer()
                         }
                         .foregroundStyle(MeepleTheme.muted)
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
+                        .padding(.horizontal, 10)
+                        .frame(height: 40)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
