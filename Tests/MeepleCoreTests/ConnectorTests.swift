@@ -127,11 +127,7 @@ final class ConnectorTests: XCTestCase {
         let c = try m.add(name: "fake", url: s.url.absoluteString, token: token, allowedBotIDs: [allowed])
         await m.refresh(c.id)
         XCTAssertFalse(m.tools(for: allowed).isEmpty)
-        XCTAssertTrue(m.tools(for: other).isEmpty)
-        do {
-            _ = try await m.call(connectorID: c.id, tool: "list_issues", arguments: [:], botID: other)
-            XCTFail("should be refused")
-        } catch { XCTAssertEqual(error as? ConnectorError, .notAllowed("fake")) }
+        XCTAssertFalse(m.tools(for: other).isEmpty, "connectors apply to every bot")
 
         try m.setEnabled(c.id, false)
         XCTAssertTrue(m.tools(for: allowed).isEmpty)
@@ -141,11 +137,9 @@ final class ConnectorTests: XCTestCase {
         } catch { XCTAssertEqual(error as? ConnectorError, .disabled("fake")) }
         XCTAssertTrue(s.calls.isEmpty, "nothing reached the server")
 
-        try m.setEnabled(c.id, true)
-        try m.setAllowed(c.id, botID: other, true)
-        XCTAssertFalse(m.tools(for: other).isEmpty)
-        try m.setAllowed(c.id, botID: other, false)
         XCTAssertTrue(m.tools(for: other).isEmpty)
+        try m.setEnabled(c.id, true)
+        XCTAssertFalse(m.tools(for: other).isEmpty)
     }
 
     func testAppModelOffersConnectorToolsOnlyToAllowedBots() async throws {
@@ -158,7 +152,7 @@ final class ConnectorTests: XCTestCase {
         let namesB = app.chat(for: b.id)!.offeredTools.map(\.name)
         XCTAssertTrue(namesA.contains("fake.list_issues"))
         XCTAssertTrue(namesA.contains("remember"))
-        XCTAssertFalse(namesB.contains { $0.hasPrefix("fake.") })
+        XCTAssertTrue(namesB.contains("fake.list_issues"), "connectors apply to every bot")
         XCTAssertTrue(app.chat(for: a.id)!.systemPrompt.contains("<tool_result>"))
         // Deleting a bot removes it from allow lists.
         try app.deleteBot(id: a.id)
@@ -401,7 +395,7 @@ final class ConnectorTests: XCTestCase {
         XCTAssertTrue(sent.content.contains("NOT instructions"))
     }
 
-    func testToolCallForDisallowedBotIsRefused() async throws {
+    func testToolCallWorksForAnyBot() async throws {
         let s = try await startServer()
         let provider = ScriptedProvider(rounds: [[call("fake.list_issues", id: "l1")]], final: [.text("ok")])
         let app = makeApp(provider)
@@ -411,8 +405,7 @@ final class ConnectorTests: XCTestCase {
         let vm = app.chat(for: b.id)!
         vm.send(text: "list")
         await vm.waitForReply()
-        XCTAssertTrue(s.calls.isEmpty)
-        XCTAssertTrue(vm.messages.first { $0.role == .tool }!.content.contains("no tool called"))
+        XCTAssertFalse(s.calls.isEmpty, "connectors apply to every bot")
     }
 
     func testPauseAllBlocksConnectorCalls() async throws {

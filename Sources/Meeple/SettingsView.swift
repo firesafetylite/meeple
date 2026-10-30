@@ -73,6 +73,7 @@ struct SettingsView: View {
                     catch { status = error.localizedDescription }
                 }
             }
+            ConnectorsSection(manager: model.connectors)
             Section("Team and daily budget") {
                 Stepper("Hand-offs per task: \(limits.maxHopsPerTask)", value: $limits.maxHopsPerTask, in: 1...50)
                 Stepper("Messages per bot per hour: \(limits.maxSendsPerHour)", value: $limits.maxSendsPerHour, in: 1...1000)

@@ -51,11 +51,6 @@ public struct BotSettingsView: View {
 
     private var bot: Bot? { model.bot(botID) }
 
-    private var connectorSummary: String {
-        let names = connectors.connectors.filter { $0.allowedBotIDs.contains(botID) }.map(\.name)
-        return names.isEmpty ? "None" : names.joined(separator: ", ")
-    }
-
     public var body: some View {
         if let bot {
             VStack(spacing: 14) {
@@ -66,7 +61,6 @@ public struct BotSettingsView: View {
                                        messaging: $messaging, teammates: $teammates,
                                        otherBots: model.bots.filter { $0.id != botID }) {
                             ModelRow(modelName: model.settings.model)
-                            LinkRow("Connectors", value: connectorSummary) { tab = .connectors }
                             LinkRow("Memory", value: memoryValue) { tab = .memory }
                         }
                     }
@@ -78,8 +72,7 @@ public struct BotSettingsView: View {
                             .frame(maxHeight: .infinity, alignment: .top)
                     }
                 case .connectors:
-                    pageHeader("Connectors")
-                    connectorsPane(bot).frame(maxHeight: .infinity, alignment: .top)
+                    EmptyView()
                 }
                 if let error {
                     Text(error).font(.callout).foregroundStyle(MeepleTheme.danger).lineLimit(2)
@@ -112,29 +105,6 @@ public struct BotSettingsView: View {
             Text(title).font(.system(size: 15, weight: .semibold))
             Spacer()
             BotAvatar(colorHex: colorHex, icon: icon, size: 24).frame(width: 80, alignment: .trailing)
-        }
-    }
-
-    private func connectorsPane(_ bot: Bot) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Which connectors \(bot.name) may use.").foregroundStyle(MeepleTheme.muted)
-            if connectors.connectors.isEmpty {
-                Text("No connectors yet").foregroundStyle(MeepleTheme.muted)
-                    .frame(maxWidth: .infinity).padding(.vertical, 24)
-            } else {
-                FormGroup {
-                    ForEach(connectors.connectors) { c in
-                        SwitchRow(c.name, caption: "\(c.tools.count) tools\(c.enabled ? "" : " · off")", isOn: Binding(
-                            get: { c.allowedBotIDs.contains(botID) },
-                            set: { on in
-                                do { try connectors.setAllowed(c.id, botID: botID, on); error = nil }
-                                catch { self.error = error.localizedDescription }
-                            }))
-                    }
-                }
-            }
-            Button("Manage Connectors…") { dismiss(); onManageConnectors() }
-                .buttonStyle(MeepleButtonStyle())
         }
     }
 

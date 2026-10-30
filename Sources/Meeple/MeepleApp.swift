@@ -58,8 +58,6 @@ struct MeepleApp: App {
                     .disabled(model.selectedBotID == nil)
                 Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
-                Button("Connectors…") { ui.connectorsOpen = true }
-                    .keyboardShortcut("k", modifiers: [.command, .shift])
             }
         }
 

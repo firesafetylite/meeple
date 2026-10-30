@@ -206,11 +206,8 @@ private struct FeedBubble: View {
                 }
                 HStack {
                     if fromStarter { Spacer(minLength: 50) }
-                    Text(message.text)
-                        .font(.system(size: 14))
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                        .foregroundStyle(fromStarter ? MeepleTheme.onAccent : MeepleTheme.text)
+                    MarkdownText(message.text, color: fromStarter ? MeepleTheme.onAccent : MeepleTheme.text,
+                                 codeBackground: (fromStarter ? MeepleTheme.onAccent : MeepleTheme.text).opacity(0.1))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(RoundedRectangle(cornerRadius: 18).fill(fromStarter ? MeepleTheme.accent : MeepleTheme.bubble))

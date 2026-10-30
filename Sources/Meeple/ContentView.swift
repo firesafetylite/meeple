@@ -49,12 +49,7 @@ struct ContentView: View {
         .preferredColorScheme(AppearanceChoice(rawValue: appearance)?.scheme)
         .sheet(item: $ui.botSettings) { request in
             BotSettingsView(model: model, request: request,
-                            onManageConnectors: { ui.connectorsOpen = true },
                             onDelete: { ui.confirmingDelete = $0 })
-        }
-        .sheet(isPresented: $ui.connectorsOpen) {
-            ConnectorsView(manager: model.connectors)
-                .environmentObject(model)
         }
         .sheet(item: $ui.editor) { editor in
             BotEditorSheet(editor: editor)

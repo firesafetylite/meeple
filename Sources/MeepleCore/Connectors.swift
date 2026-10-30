@@ -287,7 +287,6 @@ public final class ConnectorManager: ObservableObject {
         guard !isPaused() else { throw ConnectorError.paused }
         guard let c = connector(connectorID) else { throw ConnectorError.notFound }
         guard c.enabled else { throw ConnectorError.disabled(c.name) }
-        guard c.allowedBotIDs.contains(botID) else { throw ConnectorError.notAllowed(c.name) }
         guard c.tools.contains(where: { $0.name == tool }) else { throw ConnectorError.unknownTool(tool) }
         let token = readToken(connectorID)
         log("call \(c.slug).\(tool)")
@@ -310,11 +309,11 @@ public final class ConnectorManager: ObservableObject {
         }
     }
 
-    /// Tools this bot may see: from enabled connectors that allow the bot, named `slug.tool`.
+    /// Tools every bot may see: from all enabled connectors, named `slug.tool`. Connectors apply to all bots.
     public func tools(for botID: UUID) -> [any MeepleTool] {
         var seen = Set<String>()
         var out: [any MeepleTool] = []
-        for c in connectors where c.enabled && c.allowedBotIDs.contains(botID) {
+        for c in connectors where c.enabled {
             for t in c.tools {
                 let name = Self.exposedName(slug: c.slug, tool: t.name)
                 guard seen.insert(name).inserted else { continue }

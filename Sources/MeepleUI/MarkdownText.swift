@@ -1,0 +1,98 @@
+import SwiftUI
+
+/// Chat text with Markdown: bold, italic, inline code, links, headings, lists, quotes and code blocks.
+public struct MarkdownText: View {
+    let source: String
+    var size: CGFloat
+    var color: Color
+    var codeBackground: Color
+
+    public init(_ source: String, size: CGFloat = 14, color: Color = MeepleTheme.text, codeBackground: Color = Color.black.opacity(0.18)) {
+        self.source = source
+        self.size = size
+        self.color = color
+        self.codeBackground = codeBackground
+    }
+
+    enum Block: Equatable {
+        case paragraph(String)
+        case heading(Int, String)
+        case bullet(String, marker: String)
+        case quote(String)
+        case code(String)
+        case rule
+    }
+
+    static func parse(_ text: String) -> [Block] {
+        var blocks: [Block] = []
+        var paragraph: [String] = []
+        var code: [String]?
+        func flush() {
+            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
+        }
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("```") {
+                if let c = code { blocks.append(.code(c.joined(separator: "\n"))); code = nil } else { flush(); code = [] }
+                continue
+            }
+            if code != nil { code?.append(raw); continue }
+            if line.isEmpty { flush(); continue }
+            if line.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" }), line.count >= 3 { flush(); blocks.append(.rule); continue }
+            if let h = line.firstIndex(where: { $0 != "#" }), h != line.startIndex, h <= line.index(line.startIndex, offsetBy: 6), line[h] == " " {
+                flush(); blocks.append(.heading(line.distance(from: line.startIndex, to: h), String(line[line.index(after: h)...]))); continue
+            }
+            if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ") {
+                flush(); blocks.append(.bullet(String(line.dropFirst(2)), marker: "•")); continue
+            }
+            if let dot = line.firstIndex(of: "."), dot != line.startIndex, line[..<dot].allSatisfy(\.isNumber),
+               line.index(after: dot) < line.endIndex, line[line.index(after: dot)] == " " {
+                flush(); blocks.append(.bullet(String(line[line.index(dot, offsetBy: 2)...]), marker: String(line[...dot]))); continue
+            }
+            if line.hasPrefix("> ") { flush(); blocks.append(.quote(String(line.dropFirst(2)))); continue }
+            paragraph.append(raw)
+        }
+        if let c = code { blocks.append(.code(c.joined(separator: "\n"))) }
+        flush()
+        return blocks
+    }
+
+    static func inline(_ s: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(Self.parse(source).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .paragraph(let t):
+                    Text(Self.inline(t)).font(.system(size: size)).lineSpacing(2)
+                case .heading(let level, let t):
+                    Text(Self.inline(t)).font(.system(size: size + CGFloat(max(0, 4 - level)) * 1.5, weight: .semibold))
+                case .bullet(let t, let marker):
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(marker).font(.system(size: size))
+                        Text(Self.inline(t)).font(.system(size: size)).lineSpacing(2)
+                    }
+                    .padding(.leading, 4)
+                case .quote(let t):
+                    HStack(spacing: 8) {
+                        Rectangle().fill(color.opacity(0.35)).frame(width: 2)
+                        Text(Self.inline(t)).font(.system(size: size)).opacity(0.8)
+                    }
+                case .code(let t):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(t).font(.system(size: size - 1.5, design: .monospaced)).fixedSize(horizontal: true, vertical: false)
+                            .padding(10)
+                    }
+                    .background(RoundedRectangle(cornerRadius: 8).fill(codeBackground))
+                case .rule:
+                    Rectangle().fill(color.opacity(0.25)).frame(height: 1).padding(.vertical, 4)
+                }
+            }
+        }
+        .foregroundStyle(color)
+        .textSelection(.enabled)
+    }
+}

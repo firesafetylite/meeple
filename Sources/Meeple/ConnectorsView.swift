@@ -2,68 +2,35 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// Lists MCP connectors: add by URL (+ optional token kept only in Keychain), turn on/off,
-/// choose which bots may use each one, refresh its tool list, or remove it.
-struct ConnectorsView: View {
+/// Settings section for MCP connectors: add by URL (+ optional token kept only in Keychain),
+/// turn on/off, refresh the tool list, or remove. Connectors apply to every bot.
+struct ConnectorsSection: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var manager: ConnectorManager
-    @Environment(\.dismiss) private var dismiss
     @State private var adding: AddRequest?
-    @State private var selection: UUID?
     @State private var error: String?
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text("Connectors").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Menu("Add") {
-                    Button("Custom MCP server…") { adding = AddRequest(github: false) }
-                    Button("GitHub…") { adding = AddRequest(github: true) }
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .foregroundStyle(MeepleTheme.text)
-            }
+        Section("Connectors") {
+            Text("Connectors give every bot extra tools. Tools that can change or send things always ask you first.")
+                .font(.caption).foregroundStyle(.secondary)
             if manager.connectors.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                        .font(.system(size: 26)).foregroundStyle(MeepleTheme.muted)
-                    Text("No connectors yet").font(.system(size: 14, weight: .semibold))
-                    Text("Add an MCP server to give chosen bots extra tools. Tools that can change or send things always ask you first.")
-                        .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted).multilineTextAlignment(.center)
-                        .frame(maxWidth: 340)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    FormGroup {
-                        ForEach(manager.connectors) { c in
-                            ConnectorRow(connector: c, manager: manager, error: $error)
-                                .environmentObject(model)
-                        }
-                    }
-                }
-                .scrollIndicators(.automatic)
+                Text("No connectors yet").foregroundStyle(.secondary)
+            }
+            ForEach(manager.connectors) { c in
+                ConnectorRow(connector: c, manager: manager, error: $error)
+                    .environmentObject(model)
             }
             if let error {
                 Text(error).font(.callout).foregroundStyle(MeepleTheme.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(MeepleButtonStyle(primary: true))
-                    .keyboardShortcut(.defaultAction)
+            Menu("Add Connector") {
+                Button("Custom MCP server…") { adding = AddRequest(github: false) }
+                Button("GitHub…") { adding = AddRequest(github: true) }
             }
-        }
-        .padding(EdgeInsets(top: 16, leading: 22, bottom: 14, trailing: 22))
-        .frame(width: 520)
-        .frame(minHeight: 340, idealHeight: 480, maxHeight: 700)
-        .background(MeepleTheme.window)
-        .foregroundStyle(MeepleTheme.text)
-        .sheet(item: $adding) { req in
-            AddConnectorSheet(github: req.github, manager: manager).environmentObject(model)
+            .sheet(item: $adding) { req in
+                AddConnectorSheet(github: req.github, manager: manager).environmentObject(model)
+            }
         }
     }
 
@@ -102,14 +69,6 @@ private struct ConnectorRow: View {
             }
             DisclosureGroup(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Bots that may use it").font(.system(size: 12, weight: .semibold))
-                    if model.bots.isEmpty { Text("No bots yet.").font(.caption) }
-                    ForEach(model.bots) { bot in
-                        Toggle(bot.name, isOn: Binding(
-                            get: { connector.allowedBotIDs.contains(bot.id) },
-                            set: { v in run { try manager.setAllowed(connector.id, botID: bot.id, v) } }))
-                            .toggleStyle(MeepleSwitchStyle())
-                    }
                     Text("Token").font(.system(size: 12, weight: .semibold))
                     HStack {
                         SecureField("Token", text: $newToken,
@@ -131,7 +90,7 @@ private struct ConnectorRow: View {
                 }
                 .padding(.leading, 4)
             } label: {
-                Text("\(connector.allowedBotIDs.count) bot(s) · \(connector.tools.count) tool(s)")
+                Text("\(connector.tools.count) tool(s)")
                     .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
             }
         }
@@ -143,7 +102,7 @@ private struct ConnectorRow: View {
     }
 }
 
-private struct AddConnectorSheet: View {
+struct AddConnectorSheet: View {
     @EnvironmentObject var model: AppModel
     let github: Bool
     @ObservedObject var manager: ConnectorManager
@@ -151,7 +110,6 @@ private struct AddConnectorSheet: View {
     @State private var name = ""
     @State private var url = ""
     @State private var token = ""
-    @State private var allowed: Set<UUID> = []
     @State private var error: String?
 
     var body: some View {
@@ -173,17 +131,6 @@ private struct AddConnectorSheet: View {
                                 .textFieldStyle(.plain).multilineTextAlignment(.trailing)
                         }
                     }
-                    if !model.bots.isEmpty {
-                        Text("Bots that may use it").font(.system(size: 12, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
-                        FormGroup {
-                            ForEach(model.bots) { bot in
-                                Toggle(bot.name, isOn: Binding(get: { allowed.contains(bot.id) },
-                                                               set: { if $0 { allowed.insert(bot.id) } else { allowed.remove(bot.id) } }))
-                                    .toggleStyle(MeepleSwitchStyle())
-                                    .padding(.horizontal, 12).frame(minHeight: 36)
-                            }
-                        }
-                    }
                 }
             }
             if let error { Text(error).foregroundStyle(MeepleTheme.danger).font(.callout).frame(maxWidth: .infinity, alignment: .leading) }
@@ -199,7 +146,7 @@ private struct AddConnectorSheet: View {
 
     private func add() {
         do {
-            let ids = Array(allowed)
+            let ids = model.bots.map(\.id)
             let t = token.isEmpty ? nil : token
             let c = github ? try manager.addGitHub(token: t, allowedBotIDs: ids)
                            : try manager.add(name: name, url: url, token: t, allowedBotIDs: ids)

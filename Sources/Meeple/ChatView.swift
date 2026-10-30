@@ -191,10 +191,8 @@ struct MessageBubble: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 50)
-                Text(message.content.isEmpty ? "…" : message.content)
-                    .font(.system(size: 14))
-                    .textSelection(.enabled)
-                    .foregroundStyle(MeepleTheme.onAccent)
+                MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
+                             codeBackground: MeepleTheme.onAccent.opacity(0.12))
                     .padding(.horizontal, 13)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
@@ -207,11 +205,16 @@ struct MessageBubble: View {
                         if message.content.isEmpty && !message.isError {
                             ThinkingDots()
                         } else {
-                            Text(message.content.isEmpty ? "…" : message.content)
-                                .font(.system(size: 14))
-                                .lineSpacing(2)
-                                .textSelection(.enabled)
-                                .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
+                            if message.isError {
+                                Text(message.content.isEmpty ? "…" : message.content)
+                                    .font(.system(size: 14))
+                                    .lineSpacing(2)
+                                    .textSelection(.enabled)
+                                    .foregroundStyle(MeepleTheme.danger)
+                            } else {
+                                MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.text,
+                                             codeBackground: MeepleTheme.text.opacity(0.08))
+                            }
                         }
                     }
                     if let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty {
@@ -380,10 +383,9 @@ struct BotMessageRow: View {
             Label(sender, systemImage: "person.2")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
-            Text(text)
-                .font(.system(size: 14))
-                .lineLimit(expanded || !isLong ? nil : 6)
-                .textSelection(.enabled)
+            MarkdownText(text, color: MeepleTheme.text, codeBackground: MeepleTheme.text.opacity(0.08))
+                .frame(maxHeight: expanded || !isLong ? nil : 130, alignment: .top)
+                .clipped()
             if isLong && !expanded {
                 Text("Shortened. Press Ctrl+C to show full bot messages.")
                     .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
