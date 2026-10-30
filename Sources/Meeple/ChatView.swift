@@ -85,10 +85,16 @@ struct ChatView: View {
         }
     }
 
+    /// A reply that only asked to message another bot has no text of its own to show.
+    private static func rendersNothing(_ m: ChatMessage) -> Bool {
+        guard m.role == .assistant, m.kind == .text, m.content.isEmpty, let calls = m.toolCalls, !calls.isEmpty else { return false }
+        return calls.allSatisfy { $0.name == "message_bot" }
+    }
+
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 6) {
                     if chat.messages.isEmpty {
                         VStack(spacing: 10) {
                             BotAvatar(bot: chat.bot, size: 52)
@@ -97,7 +103,7 @@ struct ChatView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                     }
-                    ForEach(chat.messages) { message in
+                    ForEach(chat.messages.filter { !Self.rendersNothing($0) }) { message in
                         Group {
                             if message.kind == .approval {
                                 ApprovalCard(message: message, chat: chat)
@@ -113,9 +119,6 @@ struct ChatView: View {
                         }
                         .id(message.id)
                     }
-                    Button("") { botMessagesExpanded.toggle() }
-                        .keyboardShortcut("c", modifiers: .control)
-                        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: ChatLayout.columnWidth)
@@ -127,6 +130,11 @@ struct ChatView: View {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .background(
+                Button("") { botMessagesExpanded.toggle() }
+                    .keyboardShortcut("c", modifiers: .control)
+                    .opacity(0).accessibilityHidden(true)
+            )
         }
     }
 
@@ -185,10 +193,11 @@ struct MessageBubble: View {
                     .font(.system(size: 14))
                     .textSelection(.enabled)
                     .padding(.horizontal, 13)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 14).fill(MeepleTheme.bubble))
                     .frame(maxWidth: ChatLayout.columnWidth * 0.78, alignment: .trailing)
             }
+            .padding(.top, 10)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if !message.content.isEmpty || message.toolCalls == nil {
@@ -197,7 +206,7 @@ struct MessageBubble: View {
                     } else {
                     Text(message.content.isEmpty ? "…" : message.content)
                         .font(.system(size: 14))
-                        .lineSpacing(5)
+                        .lineSpacing(3)
                         .textSelection(.enabled)
                         .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
                     }
