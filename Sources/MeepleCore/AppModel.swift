@@ -20,6 +20,10 @@ public enum BotError: LocalizedError, Equatable {
 }
 
 /// The whole app's state: the bot list, which one is selected, settings, and each bot's chat.
+///
+/// This is Meeple's core. It knows nothing about windows: replies, tool loops and bot-to-bot
+/// tasks keep running whether or not a window is open. The host tells it about presence
+/// (`setPresence`) and power (`systemWillSleep` / `systemDidWake`); see Background.swift.
 @MainActor
 public final class AppModel: ObservableObject {
     nonisolated public static let maxNameLength = 40
@@ -32,6 +36,18 @@ public final class AppModel: ObservableObject {
     @Published public var errorMessage: String?
     /// Pause All: no chat streams and no tool runs until Resume. Not saved; Meeple starts unpaused.
     @Published public private(set) var isPaused = false
+    /// True while a Meeple window is visible and Meeple is the active app. Starts true so a core
+    /// without a host (tests, scripts) behaves like the old always-in-front app.
+    @Published public private(set) var isUIActive = true
+    /// Between `systemWillSleep()` and `systemDidWake()`.
+    @Published public private(set) var isAsleep = false
+    /// For the menu bar: working, waiting, unread. Updated shortly after any chat changes.
+    @Published public private(set) var activity = CoreActivity()
+    /// Shows macOS notifications; nil means the host can't (e.g. `swift run` without a bundle).
+    public var notifier: Notifier?
+    private var loopPauses: [UUID: LoopPause] = [:]
+    private var chatWatchers: [UUID: AnyCancellable] = [:]
+    private var activityScheduled = false
 
     public let storage: MeepleStorage
     public let secrets: SecretStore
@@ -61,13 +77,17 @@ public final class AppModel: ObservableObject {
         self.connectors = ConnectorManager(root: storage.root, secrets: secrets)
         self.bots = storage.loadBots()
         router.host = self
-        connectors.isPaused = { [weak self] in self?.isPaused ?? true }
+        connectors.isPaused = { [weak self] in (self?.isPaused ?? true) || (self?.isAsleep ?? true) }
         if let saved = settings.selectedBotID, bots.contains(where: { $0.id == saved }) {
             selectedBotID = saved
         } else {
             selectedBotID = bots.first?.id
         }
+        for pause in storage.loadLoopPauses() where bots.contains(where: { $0.id == pause.botID }) {
+            loopPauses[pause.botID] = pause
+        }
         refreshAPIKeyState()
+        refreshActivity()
     }
 
     public static func liveProvider(_ settings: AppSettings, _ secrets: SecretStore) -> ChatProvider {
@@ -94,10 +114,17 @@ public final class AppModel: ObservableObject {
         vm.router = router
         vm.usage = usage
         vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
+        vm.isSystemAsleep = isAsleep
         if isPaused { vm.pause() }
-        vm.onReplyFinished = { [weak self] botID in self?.replyFinished(botID: botID) }
-        vm.onNeedsAttention = { [weak self] botID in self?.replyFinished(botID: botID) }
+        if let saved = loopPauses[id] { vm.pause(reason: saved.reason) }
+        vm.onReplyFinished = { [weak self] botID in self?.attention(botID: botID, kind: .replyFinished) }
+        vm.onNeedsAttention = { [weak self, weak vm] botID in
+            let kind: AttentionKind = vm?.messages.last?.kind == .approval ? .needsApproval : .needsYou
+            self?.attention(botID: botID, kind: kind)
+        }
         chats[id] = vm
+        chatWatchers[id] = vm.objectWillChange.sink { [weak self] _ in self?.scheduleActivityRefresh() }
+        refreshActivity()
         return vm
     }
 
@@ -117,17 +144,141 @@ public final class AppModel: ObservableObject {
     public func pauseAll() {
         isPaused = true
         for vm in chats.values { vm.pause() }
+        refreshActivity()
     }
 
+    /// Resumes everything, including bots the loop check paused.
     public func resumeAll() {
         isPaused = false
         for vm in chats.values { vm.resume() }
+        if !loopPauses.isEmpty {
+            loopPauses.removeAll()
+            saveLoopPauses()
+        }
+        refreshActivity()
     }
 
     /// Resumes one bot paused by the loop check (Pause All still wins).
     public func resumeBot(_ id: UUID) {
         guard !isPaused else { return }
         chats[id]?.resume()
+        if loopPauses.removeValue(forKey: id) != nil { saveLoopPauses() }
+    }
+
+    /// Bots paused by the loop check (saved across restarts).
+    public var loopPausedBotIDs: Set<UUID> { Set(loopPauses.keys) }
+
+    private func saveLoopPauses() {
+        do {
+            try storage.saveLoopPauses(loopPauses.values.sorted { $0.date < $1.date })
+        } catch {
+            errorMessage = "Couldn't save which bots are paused: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Presence, notifications, sleep (inputs from the host)
+
+    /// The host reports whether a Meeple window is on screen and Meeple is the active app.
+    public func setPresence(windowVisible: Bool, appActive: Bool) {
+        let active = windowVisible && appActive
+        guard active != isUIActive else { return }
+        isUIActive = active
+        if active, let id = selectedBotID, var bot = bot(id), bot.hasUnread {
+            bot.hasUnread = false
+            try? save(bot)
+        }
+        refreshActivity()
+    }
+
+    /// Turning notifications on asks macOS for permission (only then). Returns a message to show
+    /// if permission was refused or notifications aren't available.
+    @discardableResult
+    public func setNotificationsEnabled(_ on: Bool) async -> String? {
+        var problem: String?
+        var allowed = on
+        if on {
+            if let notifier {
+                if !(await notifier.requestPermission()) {
+                    allowed = false
+                    problem = "macOS didn't allow notifications. Turn them on for Meeple in System Settings ▸ Notifications, then try again."
+                }
+            } else {
+                allowed = false
+                problem = "Notifications only work from the built Meeple.app."
+            }
+        }
+        var next = settings
+        next.notificationsEnabled = allowed
+        do {
+            try storage.saveSettings(next)
+            settings = next
+        } catch {
+            problem = "Couldn't save settings: \(error.localizedDescription)"
+        }
+        return problem
+    }
+
+    /// A notification was clicked: show that bot. This never answers an approval card;
+    /// cards resolve only from a click on the card inside the app.
+    public func openFromNotification(botID: UUID) {
+        if bot(botID) != nil { select(botID) }
+    }
+
+    /// The Mac is about to sleep: replies talking to the network stop with a visible message,
+    /// and nothing new starts until wake. Waiting approval cards keep their deadlines.
+    public func systemWillSleep() {
+        isAsleep = true
+        for vm in chats.values {
+            vm.isSystemAsleep = true
+            vm.interruptForSleep()
+        }
+        refreshActivity()
+    }
+
+    /// The Mac woke: close approval cards whose time ran out during sleep, and allow work again.
+    public func systemDidWake(now: Date = Date()) {
+        isAsleep = false
+        for vm in chats.values {
+            vm.isSystemAsleep = false
+            vm.expireOverdueApprovals(now: now)
+        }
+        refreshActivity()
+    }
+
+    private func attention(botID: UUID, kind: AttentionKind) {
+        if botID != selectedBotID || !isUIActive, var bot = bot(botID), !bot.hasUnread {
+            bot.hasUnread = true
+            try? save(bot)
+        }
+        guard settings.notificationsEnabled, !isUIActive, let notifier, let bot = bot(botID) else { return }
+        if kind == .replyFinished {
+            // Only the end of a reply the user asked for, not each teammate step or a stopped reply.
+            guard let vm = chats[botID], vm.lastHalt == nil, vm.currentTask?.originBotID == botID else { return }
+        }
+        notifier.post(BotNotification(botID: botID, kind: kind, botName: bot.name))
+    }
+
+    private func scheduleActivityRefresh() {
+        guard !activityScheduled else { return }
+        activityScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.activityScheduled = false
+                self?.refreshActivity()
+            }
+        }
+    }
+
+    /// Recomputes `activity` now (the menu bar normally gets it shortly after any change).
+    public func refreshActivity() {
+        var next = CoreActivity()
+        for vm in chats.values {
+            if vm.isWaitingForApproval { next.waitingForApproval += 1 } else if vm.isStreaming { next.working += 1 }
+        }
+        next.unread = bots.filter(\.hasUnread).count
+        next.paused = isPaused
+        next.asleep = isAsleep
+        if next != activity { activity = next }
     }
 
     // MARK: Bots
@@ -175,7 +326,9 @@ public final class AppModel: ObservableObject {
         chats[id]?.stop()
         try storage.deleteBot(id: id)
         chats[id] = nil
+        chatWatchers[id] = nil
         memories[id] = nil
+        if loopPauses.removeValue(forKey: id) != nil { saveLoopPauses() }
         bots.remove(at: index)
         connectors.forgetBot(id)
         for var other in bots where other.allowedTeammates.contains(id) {
@@ -199,16 +352,11 @@ public final class AppModel: ObservableObject {
         try? storage.saveSettings(settings)
     }
 
-    func replyFinished(botID: UUID) {
-        guard botID != selectedBotID, var bot = bot(botID), !bot.hasUnread else { return }
-        bot.hasUnread = true
-        try? save(bot)
-    }
-
     private func save(_ bot: Bot) throws {
         try storage.saveBot(bot)
         if let i = bots.firstIndex(where: { $0.id == bot.id }) { bots[i] = bot }
         chats[bot.id]?.updateBot(bot)
+        refreshActivity()
     }
 
     /// Teammates are found by name, so names must be unique (ignoring case).
@@ -285,6 +433,10 @@ extension AppModel: TeamHost {
     public var teamIsPaused: Bool { isPaused }
     public func teamChat(for id: UUID) -> ChatViewModel? { chat(for: id) }
     public func teamPause(_ ids: [UUID], reason: String) {
-        for id in ids { chat(for: id)?.pause(reason: reason) }
+        for id in ids {
+            chat(for: id)?.pause(reason: reason)
+            loopPauses[id] = LoopPause(botID: id, reason: reason)
+        }
+        saveLoopPauses()
     }
 }

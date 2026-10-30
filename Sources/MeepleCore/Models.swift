@@ -100,6 +100,8 @@ public struct ToolCall: Codable, Equatable, Hashable, Sendable {
 
 public enum ApprovalStatus: String, Codable, Sendable {
     case pending, approved, denied, expired, stopped, paused
+    /// The Mac went to sleep mid-reply.
+    case interrupted
 
     /// What the model is told when the tool did not run.
     public var notRunReason: String {
@@ -109,6 +111,7 @@ public enum ApprovalStatus: String, Codable, Sendable {
         case .expired: return "The user did not answer in time, so it was not run."
         case .stopped: return "The user stopped the reply, so it was not run."
         case .paused: return "Meeple is paused, so it was not run."
+        case .interrupted: return "The Mac went to sleep, so it was not run."
         }
     }
 
@@ -120,6 +123,7 @@ public enum ApprovalStatus: String, Codable, Sendable {
         case .expired: return "Timed out (not run)"
         case .stopped: return "Stopped (not run)"
         case .paused: return "Paused (not run)"
+        case .interrupted: return "Interrupted by sleep (not run)"
         }
     }
 }
@@ -229,11 +233,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     /// Team router and budget limits (see `TeamLimits`).
     public var limits: TeamLimits
+    /// macOS notifications when a bot finishes or needs you while Meeple isn't in front. Off by default;
+    /// permission is asked only when the user turns this on.
+    public var notificationsEnabled: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
-                limits: TeamLimits = TeamLimits()) {
+                limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false) {
         self.limits = limits
+        self.notificationsEnabled = notificationsEnabled
         self.selectedBotID = selectedBotID
         self.model = model
         self.baseURL = baseURL
@@ -247,6 +255,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? AppSettings.defaultBaseURL
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         limits = try c.decodeIfPresent(TeamLimits.self, forKey: .limits) ?? TeamLimits()
+        notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
     }
 }
 

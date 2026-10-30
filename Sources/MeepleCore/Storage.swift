@@ -15,6 +15,7 @@ public enum StorageError: LocalizedError, Equatable {
 ///     <root>/settings.json
 ///     <root>/usage.json                   today's model requests and estimated tokens
 ///     <root>/team/messages.jsonl          every bot-to-bot message (router log)
+///     <root>/team/paused.json             bots paused by the loop check, until the user resumes them
 ///     <root>/bots/<bot-id>/bot.json       name, job, color, icon, unread
 ///     <root>/bots/<bot-id>/chat.jsonl     one message per line; a later line with the same id replaces an earlier one
 ///     <root>/bots/<bot-id>/memory.json    memory notes
@@ -231,6 +232,21 @@ public final class MeepleStorage: @unchecked Sendable {
     public func loadTeamMessages() -> [TeamMessage] {
         guard let data = try? Data(contentsOf: teamFile) else { return [] }
         return data.split(separator: UInt8(ascii: "\n")).compactMap { try? decoder.decode(TeamMessage.self, from: Data($0)) }
+    }
+
+    // MARK: Loop pauses
+
+    private var loopPauseFile: URL { root.appendingPathComponent("team/paused.json") }
+
+    /// Bots the loop check paused, with the reason shown in their chat. Unreadable → none.
+    public func loadLoopPauses() -> [LoopPause] {
+        guard let data = try? Data(contentsOf: loopPauseFile) else { return [] }
+        return (try? decoder.decode([LoopPause].self, from: data)) ?? []
+    }
+
+    public func saveLoopPauses(_ pauses: [LoopPause]) throws {
+        try FileManager.default.createDirectory(at: loopPauseFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try write(pauses, to: loopPauseFile)
     }
 
     // MARK: Daily usage

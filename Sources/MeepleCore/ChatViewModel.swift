@@ -37,6 +37,9 @@ public final class ChatViewModel: ObservableObject {
     public var onReplyFinished: ((UUID) -> Void)?
     /// Called when an approval card appears and waits for the user.
     public var onNeedsAttention: ((UUID) -> Void)?
+    /// Set while the Mac sleeps: no new model requests start (the reply stops with a visible message).
+    public var isSystemAsleep = false
+    nonisolated public static let sleepMessage = "Your Mac went to sleep, so this reply stopped. Send your message again to continue."
 
     private let storage: MeepleStorage
     private var replyTask: Task<Void, Never>?
@@ -221,6 +224,31 @@ public final class ChatViewModel: ObservableObject {
         return .failed(lastError ?? "\(bot.name) didn't reply.")
     }
 
+    /// Why the last reply stopped early (stop, pause, sleep), or nil if it ran to the end.
+    public var lastHalt: ApprovalStatus? { haltStatus }
+    public var isWaitingForApproval: Bool { !pendingApprovals.isEmpty }
+
+    // MARK: Sleep and wake (called by the host through AppModel)
+
+    /// The Mac is going to sleep: a reply that is talking to the network or running a tool stops
+    /// now with a visible message. A reply waiting on an approval card is left alone; the card
+    /// keeps its deadline and times out as usual.
+    public func interruptForSleep() {
+        guard isStreaming, pendingApprovals.isEmpty else { return }
+        halt(.interrupted)
+    }
+
+    /// After wake: any card whose deadline passed while the Mac slept is closed as timed out now
+    /// (its tool doesn't run), even if the timer hasn't fired yet.
+    public func expireOverdueApprovals(now: Date = Date()) {
+        let c = approvalTimeout.components
+        let seconds = Double(c.seconds) + Double(c.attoseconds) / 1e18
+        for id in Array(pendingApprovals.keys) {
+            guard let card = messages.first(where: { $0.id == id }) else { continue }
+            if now.timeIntervalSince(card.date) >= seconds { resolveApproval(id, .expired) }
+        }
+    }
+
     /// Waits for the current reply to finish (used by tests).
     public func waitForReply() async { await replyTask?.value }
 
@@ -278,6 +306,10 @@ public final class ChatViewModel: ObservableObject {
     private func runReply() async {
         var toolRounds = 0
         while blockedStatus == nil {
+            if isSystemAsleep {
+                haltStatus = .interrupted
+                break
+            }
             if let reason = usage?.blockReason() {
                 messages.append(ChatMessage(role: .assistant, content: reason, isError: true))
                 lastError = reason
@@ -327,6 +359,10 @@ public final class ChatViewModel: ObservableObject {
                 persist()
             }
             toolRounds += 1
+        }
+        if haltStatus == .interrupted {
+            messages.append(ChatMessage(role: .assistant, content: Self.sleepMessage, isError: true))
+            lastError = Self.sleepMessage
         }
         isStreaming = false
         replyTask = nil
