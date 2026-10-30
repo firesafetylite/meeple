@@ -61,4 +61,9 @@ final class SSEParserTests: XCTestCase {
         XCTAssertEqual(try parser.feed(chunk("x")), [])
         XCTAssertEqual(try parser.finish(), [.delta("x")])
     }
+
+    func testToolCallDelta() throws {
+        let line = #"data: {"choices":[{"delta":{"tool_calls":[{"index":2,"id":"call_x","function":{"name":"remember","arguments":"{\"te"}}]}}]}"#
+        XCTAssertEqual(try SSEParser.parseLine(line), [.toolCall(index: 2, id: "call_x", name: "remember", arguments: #"{"te"#)])
+    }
 }

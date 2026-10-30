@@ -82,4 +82,76 @@ final class ProviderTests: XCTestCase {
         let pieces = try await collect(FakeChatProvider().stream(ChatRequest(messages: messages, model: "m")))
         XCTAssertTrue(pieces.joined().contains("hi"))
     }
+
+    func testToolCallDeltasAreAssembledFromMockServer() async throws {
+        let lines = [
+            #"data: {"choices":[{"delta":{"content":"Let me check. "}}]}"#,
+            #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"remember","arguments":""}}]}}]}"#,
+            #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"text\":"}}]}}]}"#,
+            #"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"get_current_time","arguments":"{}"}}]}}]}"#,
+            #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"tea\"}"}}]}}]}"#,
+            #"data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
+            "data: [DONE]",
+        ]
+        // Split the stream at odd places, like a real network would.
+        let whole = lines.map { $0 + "\n\n" }.joined()
+        var chunks: [String] = []
+        var rest = Substring(whole)
+        while !rest.isEmpty { chunks.append(String(rest.prefix(37))); rest = rest.dropFirst(37) }
+        MockURLProtocol.stub = .init(status: 200, chunks: chunks)
+        let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { "k" }
+        var events: [StreamEvent] = []
+        for try await e in provider.stream(ChatRequest(messages: messages, model: "m")) { events.append(e) }
+        XCTAssertEqual(events, [
+            .text("Let me check. "),
+            .toolCalls([ToolCall(id: "call_a", name: "remember", arguments: #"{"text":"tea"}"#),
+                        ToolCall(id: "call_b", name: "get_current_time", arguments: "{}")]),
+        ])
+    }
+
+    func testRequestBodyCarriesToolsAndToolMessages() async throws {
+        MockURLProtocol.stub = .init(status: 200, chunks: sse(["ok"]))
+        let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { "k" }
+        let history = [
+            ChatMessage(role: .system, content: "sys"),
+            ChatMessage(role: .user, content: "hi"),
+            ChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: "c1", name: "get_current_time", arguments: "{}")]),
+            ChatMessage(role: .tool, content: "noon", toolCallID: "c1", toolName: "get_current_time"),
+        ]
+        let tools = await MainActor.run { ToolRegistry.standard().definitions }
+        _ = try await collect(provider.stream(ChatRequest(messages: history, model: "m", tools: tools)))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(MockURLProtocol.lastBody)) as? [String: Any])
+        let sentTools = try XCTUnwrap(json["tools"] as? [[String: Any]])
+        XCTAssertEqual(sentTools.count, 4)
+        XCTAssertEqual(sentTools[0]["type"] as? String, "function")
+        let fn = try XCTUnwrap(sentTools[0]["function"] as? [String: Any])
+        XCTAssertEqual(fn["name"] as? String, "remember")
+        XCTAssertNotNil(fn["parameters"] as? [String: Any])
+        let msgs = try XCTUnwrap(json["messages"] as? [[String: Any]])
+        let calls = try XCTUnwrap(msgs[2]["tool_calls"] as? [[String: Any]])
+        XCTAssertEqual(calls[0]["id"] as? String, "c1")
+        XCTAssertEqual((calls[0]["function"] as? [String: Any])?["name"] as? String, "get_current_time")
+        XCTAssertEqual(msgs[3]["role"] as? String, "tool")
+        XCTAssertEqual(msgs[3]["tool_call_id"] as? String, "c1")
+        XCTAssertNil(msgs[1]["tool_call_id"])
+    }
+
+    func testNoToolsKeyWhenNoTools() async throws {
+        MockURLProtocol.stub = .init(status: 200, chunks: sse(["ok"]))
+        let provider = OpenAICompatibleProvider(baseURL: "https://mock.local/v1", session: MockURLProtocol.session()) { "k" }
+        _ = try await collect(provider.stream(ChatRequest(messages: messages, model: "m")))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(MockURLProtocol.lastBody)) as? [String: Any])
+        XCTAssertNil(json["tools"])
+    }
+
+    func testFakeProviderDemoCallsTools() async throws {
+        let tools = await MainActor.run { ToolRegistry.standard().definitions }
+        var events: [StreamEvent] = []
+        for try await e in FakeChatProvider().stream(ChatRequest(messages: [ChatMessage(role: .user, content: "remember I like tea")], model: "m", tools: tools)) {
+            events.append(e)
+        }
+        guard case .toolCalls(let calls)? = events.last else { return XCTFail("expected a tool call") }
+        XCTAssertEqual(calls.first?.name, "remember")
+        XCTAssertEqual(try JSONValue.parse(calls.first!.arguments)["text"], "I like tea")
+    }
 }
