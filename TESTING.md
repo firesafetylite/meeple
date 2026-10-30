@@ -6,7 +6,7 @@ Run everything:
 cd ~/Developer/Meeple && ./scripts/test.sh
 ```
 
-110 unit tests, all offline. No real API calls are made: streaming is tested with a mock
+133 unit tests, all offline. No real API calls are made: streaming is tested with a mock
 network layer (`MockURLProtocol`) and fake providers, and the API key uses an in-memory store.
 Test data goes to a temporary folder that is removed after each test.
 
@@ -23,6 +23,7 @@ Test data goes to a temporary folder that is removed after each test.
 | `ApprovalTests` (8) | **approve** runs once, **deny** doesn't run and the model is told, **timeout** doesn't run (late click ignored), model text or arguments can't approve, wrong id and double answers ignored, Stop while waiting, waiting card from a previous run expires on load, `write_note_file` never writes without approval |
 | `PauseAllTests` (4) | stops every stream, refuses sends until Resume (including chats opened while paused), closes a waiting card without running it, blocks safe tools in the same round |
 | `TeamRouterTests` (16) | **routing and the one-reply flow** (hand-off line, receiver gets one labelled message, sender gets one wrapped reply), untrusted wrapping and tag neutralizing, tool offered only with teammates, **disallowed**, unknown and self targets, **Pause All** blocks the router, **hop limit** (and the notice in the origin chat), hop counting along a chain, reply-back refusal (no deadlock), **rate limit** per hour, **loop check** pauses both bots until resume, **daily budget** in router and chat, **persistence** of the log, old files still load, unique names, **feed grouping** by task, offline `ask` demo |
+| `ConnectorTests` (23) | against a **local fake MCP server** (`FakeMCPServer`, 127.0.0.1, random port) through the real SDK: **connect, list tools, call** (bearer header sent), tool errors; **read-only vs risky** rules (write words, camelCase, missing/false/destructive hints → risky); **per-bot permission** and on/off (tools hidden, calls refused, nothing reaches the server) in the manager and in AppModel; **token never in `connectors.json`, the log, any file under the data folder, errors or `lastError`**, and an echoed token is hidden; Remove deletes only its own Keychain item; URL rules and the GitHub preset (stored, never contacted); **HTTP 401/503 failures**, unreachable server, **timeouts** for slow calls and slow listing; result wrapping, tag neutralizing and truncation; dotted names ↔ `__` wire names, including streamed tool calls; **approval flow** (risky and unannotated tools wait for the card; approve runs once, deny never runs; read-only runs with no card and the model sees an untrusted block); refused for a bot that isn't allowed; **Pause All** blocks calls and refresh, closes a waiting connector card (late click ignored), and abandons a slow call in flight within a second |
 | `TeamApprovalTests` (4) | **approval isolation**: a risky tool asked for by the receiver shows a card only in the receiver's chat; the sender's text and the sender's `approve` can't run it, only a click in the receiver's chat can; deny; Pause All while waiting; a bot message is never sent to the model as a plain user message |
 
 ## Manual check (no key needed)
@@ -47,7 +48,11 @@ MEEPLE_FAKE_PROVIDER=1 MEEPLE_DATA_DIR=/tmp/meeple-play build/Meeple.app/Content
 10. In Settings ▸ Team and daily budget, set hops per task to 0 and Save Limits; ask again and A's chat
     says the hop limit was hit. Set the daily request limit to 1 to see the budget message. Restore defaults.
 11. Remove B from A's teammates; `ask B: …` now just echoes (the tool isn't offered).
-12. Afterwards: `rm -rf /tmp/meeple-play`.
+12. Bots ▸ Connectors… (⇧⌘K) ▸ Add ▸ Custom: name `local`, URL `http://127.0.0.1:9/mcp`, tick bot A.
+    Nothing listens there, so the row shows an error and no tools; `http://example.com` is refused (https only).
+    Toggle it off/on, untick A, Remove. (Don't add the GitHub preset with a real token unless you mean to use it.)
+13. The app menu has Check for Updates…; it's greyed out when the build has no `.feed-url.txt`.
+14. Afterwards: `rm -rf /tmp/meeple-play`.
 
 ## Manual check with a real key
 
