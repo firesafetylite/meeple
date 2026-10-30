@@ -67,7 +67,7 @@ struct ChatView: View {
     }
 
     private var apiKeyBanner: some View {
-        banner("key", "Add your xAI API key to start chatting.") {
+        banner("key", "Add an API key in Settings to start chatting.") {
             SettingsLink { Text("Open Settings") }.buttonStyle(MeepleButtonStyle())
         }
     }

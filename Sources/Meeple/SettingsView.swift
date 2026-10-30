@@ -14,7 +14,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("xAI API key") {
+            Section("API key") {
                 SecureField("API key", text: $keyField, prompt: Text(model.hasAPIKey ? "Saved in Keychain" : "Paste your key"))
                 HStack {
                     Button("Save Key") {
@@ -32,12 +32,14 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Text("The key is stored only in the macOS Keychain, never in a file.")
+                Text("Works with any key for the API address below. It is stored only in the macOS Keychain, never in a file.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Model") {
-                TextField("Model", text: $modelName)
-                TextField("Server address", text: $baseURL)
+            Section("API address and model") {
+                TextField("API address", text: $baseURL, prompt: Text(AppSettings.defaultBaseURL))
+                TextField("Model", text: $modelName, prompt: Text(AppSettings.defaultModel))
+                Text("Any OpenAI-compatible API works, for example https://api.openai.com/v1, a local server like http://localhost:11434/v1, or xAI. Meeple adds /chat/completions to the address. Leave the address empty to use xAI.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Button("Save") {
                     do { try model.updateSettings(model: modelName, baseURL: baseURL); status = "Settings saved." }
                     catch { status = error.localizedDescription }
