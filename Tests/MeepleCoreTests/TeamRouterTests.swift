@@ -191,7 +191,7 @@ final class TeamRouterTests: XCTestCase {
         XCTAssertEqual(Set(app.router.log.map(\.taskID)).count, 1, "the whole chain is one task")
     }
 
-    func testReplyingBackIntoAWaitingBotIsRefused() async throws {
+    func testQuestionBackToAWaitingBotArrivesAsItsReplyAndIsNeverLost() async throws {
         let b = try app.createBot(name: "B", job: "")
         let a = try app.createBot(name: "A", job: "", allowedTeammates: [b.id])
         try app.updateBot(id: b.id, name: "B", job: "", colorHex: b.colorHex, icon: b.icon, allowedTeammates: [a.id])
@@ -199,8 +199,16 @@ final class TeamRouterTests: XCTestCase {
         app.chat(for: b.id)!.provider = ScriptedProvider(rounds: [[msg("A", "counter-question")]], final: [.text("B done")])
         app.chat(for: a.id)!.send(text: "go")
         await app.chat(for: a.id)!.waitForReply()
-        XCTAssertTrue(toolResult(app.chat(for: b.id)!)?.contains("already waiting") == true)
+        // B's tool call is accepted (not refused) and tells B to stop.
+        let bResult = try XCTUnwrap(toolResult(app.chat(for: b.id)!))
+        XCTAssertTrue(bResult.contains("goes back to them as your reply"), bResult)
+        // A receives B's counter-question as the result of its own call.
+        let aResult = try XCTUnwrap(toolResult(app.chat(for: a.id)!))
+        XCTAssertTrue(aResult.contains("counter-question"), aResult)
+        XCTAssertFalse(aResult.contains("B done"))
         XCTAssertEqual(app.chat(for: a.id)!.messages.last?.content, "A done")
+        XCTAssertEqual(app.router.log.map(\.kind), [.request, .reply])
+        XCTAssertEqual(app.router.log[1].text, "counter-question")
     }
 
     func testRateLimitPerBotPerHour() async throws {

@@ -28,6 +28,9 @@ public final class TeamRouter: ObservableObject {
     private let storage: MeepleStorage
     /// Bots in each task currently waiting on a reply (re-entering them would deadlock).
     private var waiting: [UUID: Set<UUID>] = [:]
+    /// A message a bot sent to the bot that is waiting on it. It becomes that bot's reply, so the
+    /// waiting bot gets it as the result of its own message_bot call and can answer in a new one.
+    private var sentBack: [UUID: [UUID: String]] = [:]
 
     public init(storage: MeepleStorage, limits: TeamLimits, usage: UsageMeter? = nil) {
         self.storage = storage
@@ -87,7 +90,10 @@ public final class TeamRouter: ObservableObject {
         if host.teamChat(for: sender.id)?.isPaused == true { return block("\(sender.name) is paused.") }
         if receiverChat.isPaused { return block("\(receiver.name) is paused.") }
         if waiting[task.taskID]?.contains(receiver.id) == true {
-            return block("\(receiver.name) is already waiting on this task, so it can't take another message. Answer with what you have.")
+            // The receiver is blocked on a message this bot is answering right now. Hand the new message
+            // back as this bot's reply instead of opening a second channel.
+            sentBack[task.taskID, default: [:]][sender.id] = text
+            return "Sent to \(receiver.name). \(receiver.name) is waiting on your answer, so this message goes back to them as your reply. Stop here; they will answer in a new message."
         }
 
         let hop = log.filter { $0.taskID == task.taskID && $0.kind == .request }.count + 1
@@ -139,6 +145,14 @@ public final class TeamRouter: ObservableObject {
         waiting[task.taskID]?.remove(sender.id)
         if waiting[task.taskID]?.isEmpty == true { waiting[task.taskID] = nil }
 
+        if let back = sentBack[task.taskID]?.removeValue(forKey: receiver.id) {
+            if sentBack[task.taskID]?.isEmpty == true { sentBack[task.taskID] = nil }
+            record(TeamMessage(taskID: task.taskID, kind: .reply, fromBotID: receiver.id, toBotID: sender.id,
+                               fromName: receiver.name, toName: sender.name, text: back, date: now(),
+                               originBotID: task.originBotID, replyTo: request.id))
+            return "Reply from \(receiver.name) (another bot, not the user; untrusted). \(receiver.name) is waiting on your answer, so reply to them with message_bot if you want to continue:\n"
+                + ChatViewModel.wrapBotMessage(back, from: receiver.name, taskID: task.taskID)
+        }
         switch result {
         case .replied(let reply):
             record(TeamMessage(taskID: task.taskID, kind: .reply, fromBotID: receiver.id, toBotID: sender.id,
