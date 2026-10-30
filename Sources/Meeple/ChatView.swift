@@ -94,7 +94,7 @@ struct ChatView: View {
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: 8) {
                     if chat.messages.isEmpty {
                         VStack(spacing: 10) {
                             BotAvatar(bot: chat.bot, size: 52)
@@ -181,7 +181,7 @@ struct ChatView: View {
     }
 }
 
-/// User messages are bubbles on the right; bot replies are plain text.
+/// User messages are accent bubbles on the right; bot replies are bubbles on the left.
 struct MessageBubble: View {
     let message: ChatMessage
 
@@ -192,32 +192,38 @@ struct MessageBubble: View {
                 Text(message.content.isEmpty ? "…" : message.content)
                     .font(.system(size: 14))
                     .textSelection(.enabled)
+                    .foregroundStyle(MeepleTheme.onAccent)
                     .padding(.horizontal, 13)
-                    .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(MeepleTheme.bubble))
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
                     .frame(maxWidth: ChatLayout.columnWidth * 0.78, alignment: .trailing)
             }
-            .padding(.top, 10)
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                if !message.content.isEmpty || message.toolCalls == nil {
-                    if message.content.isEmpty && !message.isError {
-                        ThinkingDots().padding(.vertical, 4)
-                    } else {
-                    Text(message.content.isEmpty ? "…" : message.content)
-                        .font(.system(size: 14))
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                        .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !message.content.isEmpty || message.toolCalls == nil {
+                        if message.content.isEmpty && !message.isError {
+                            ThinkingDots()
+                        } else {
+                            Text(message.content.isEmpty ? "…" : message.content)
+                                .font(.system(size: 14))
+                                .lineSpacing(2)
+                                .textSelection(.enabled)
+                                .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
+                        }
+                    }
+                    if let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty {
+                        Label("Using " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
+                            .font(.system(size: 12))
+                            .foregroundStyle(MeepleTheme.muted)
                     }
                 }
-                if let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty {
-                    Label("Using " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
-                        .font(.system(size: 12))
-                        .foregroundStyle(MeepleTheme.muted)
-                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
+                .frame(maxWidth: ChatLayout.columnWidth * 0.85, alignment: .leading)
+                Spacer(minLength: 40)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
