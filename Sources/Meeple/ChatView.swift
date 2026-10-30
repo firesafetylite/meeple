@@ -88,7 +88,7 @@ struct ChatView: View {
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     if chat.messages.isEmpty {
                         VStack(spacing: 10) {
                             BotAvatar(bot: chat.bot, size: 52)
@@ -197,7 +197,7 @@ struct MessageBubble: View {
                     } else {
                     Text(message.content.isEmpty ? "…" : message.content)
                         .font(.system(size: 14))
-                        .lineSpacing(7)
+                        .lineSpacing(5)
                         .textSelection(.enabled)
                         .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
                     }
@@ -349,5 +349,5 @@ struct BotMessageRow: View {
 
 /// One content width for messages and the message box, so they line up at any window size.
 enum ChatLayout {
-    static let columnWidth: CGFloat = 760
+    static let columnWidth: CGFloat = 680
 }
