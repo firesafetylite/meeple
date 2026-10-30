@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var baseURL = ""
     @State private var status: String?
     @State private var limits = TeamLimits()
+    @EnvironmentObject var loginItem: LoginItemController
+    @State private var notificationProblem: String?
 
     var body: some View {
         Form {
@@ -53,6 +55,21 @@ struct SettingsView: View {
                     catch { status = error.localizedDescription }
                 }
             }
+            Section("When the window is closed") {
+                Text("Closing the window keeps Meeple running in the menu bar, so replies and team tasks continue. Quit from the menu bar item or with ⌘Q.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Notify me when a bot finishes or needs approval", isOn: Binding(
+                    get: { model.settings.notificationsEnabled },
+                    set: { on in Task { notificationProblem = await model.setNotificationsEnabled(on) } }))
+                Text(notificationProblem ?? "Only while Meeple isn't in front. Notifications never include message text, and approvals are answered only on the card in Meeple.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Launch at login", isOn: Binding(
+                    get: { loginItem.isOn },
+                    set: { loginItem.setEnabled($0) }))
+                    .disabled(!loginItem.isAvailable)
+                Text(loginItem.message ?? loginItem.explanation)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let status {
                 Text(status).font(.callout).foregroundStyle(.secondary)
             }
@@ -65,6 +82,7 @@ struct SettingsView: View {
             baseURL = model.settings.baseURL
             limits = model.settings.limits
             model.refreshAPIKeyState()
+            loginItem.refresh()
         }
     }
 }

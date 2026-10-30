@@ -6,6 +6,9 @@ import Sparkle
 struct MeepleApp: App {
     @StateObject private var model: AppModel
     @StateObject private var ui = UIState()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    /// Presence, sleep/wake, notifications and login item for the core.
+    @StateObject private var host: BackgroundHost
     /// Sparkle's standard updater. It only checks the feed in Info.plist (SUFeedURL) and
     /// installs updates whose EdDSA signature matches SUPublicEDKey.
     private let updaterController: SPUStandardUpdaterController
@@ -20,15 +23,20 @@ struct MeepleApp: App {
         // Builds without a feed URL (e.g. `swift run`) skip the updater entirely.
         let hasFeed = (Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String).map { !$0.isEmpty } ?? false
         updaterController = SPUStandardUpdaterController(startingUpdater: hasFeed, updaterDelegate: nil, userDriverDelegate: nil)
-        _model = StateObject(wrappedValue: AppModel(storage: storage, secrets: KeychainSecretStore()))
+        let core = AppModel(storage: storage, secrets: KeychainSecretStore())
+        _model = StateObject(wrappedValue: core)
+        _host = StateObject(wrappedValue: BackgroundHost(model: core))
     }
 
     var body: some Scene {
-        WindowGroup("Meeple") {
+        // One main window. Closing it leaves Meeple running in the menu bar.
+        Window("Meeple", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .environmentObject(ui)
                 .frame(minWidth: 720, minHeight: 460)
+                .onAppear { host.mainWindow(visible: true) }
+                .onDisappear { host.mainWindow(visible: false) }
         }
         .commands {
             CommandGroup(after: .appInfo) {
@@ -57,6 +65,13 @@ struct MeepleApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model)
+                .environmentObject(host.loginItem)
+        }
+
+        MenuBarExtra {
+            MenuBarMenu(model: model, host: host)
+        } label: {
+            MenuBarLabel(model: model, host: host)
         }
     }
 }
