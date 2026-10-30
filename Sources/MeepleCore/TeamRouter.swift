@@ -1,0 +1,182 @@
+import Foundation
+
+/// What the router needs from the app. `AppModel` provides it.
+@MainActor
+public protocol TeamHost: AnyObject {
+    var teamBots: [Bot] { get }
+    var teamIsPaused: Bool { get }
+    func teamChat(for id: UUID) -> ChatViewModel?
+    /// Pauses these bots until the user resumes them (loop check).
+    func teamPause(_ ids: [UUID], reason: String)
+}
+
+/// The one place bot-to-bot messages go through. Bots never talk directly: a bot calls
+/// `message_bot`, the router checks every limit, logs the message, shows it (labelled as coming
+/// from a bot) in the receiver's chat, and returns the receiver's one reply.
+@MainActor
+public final class TeamRouter: ObservableObject {
+    /// The full log, oldest first (also on disk in team/messages.jsonl).
+    @Published public private(set) var log: [TeamMessage]
+    public var limits: TeamLimits
+    public weak var host: TeamHost?
+    public var usage: UsageMeter?
+    public var now: () -> Date = { Date() }
+    /// How long to wait for a receiver that is busy with something else.
+    public var busyTimeout: Duration = .seconds(300)
+    nonisolated public static let maxMessageLength = 8_000
+
+    private let storage: MeepleStorage
+    /// Bots in each task currently waiting on a reply (re-entering them would deadlock).
+    private var waiting: [UUID: Set<UUID>] = [:]
+
+    public init(storage: MeepleStorage, limits: TeamLimits, usage: UsageMeter? = nil) {
+        self.storage = storage
+        self.limits = limits
+        self.usage = usage
+        self.log = storage.loadTeamMessages()
+    }
+
+    public var threads: [TeamThread] { TeamFeed.threads(log) }
+
+    public func teammateNames(for botID: UUID) -> [String] {
+        guard let host, let bot = host.teamBots.first(where: { $0.id == botID }) else { return [] }
+        return bot.allowedTeammates.compactMap { id in host.teamBots.first { $0.id == id }?.name }
+    }
+
+    /// Normalized text for the loop check: case, punctuation and spacing don't matter.
+    public static func loopKey(_ text: String) -> String {
+        let kept = text.lowercased().unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : " " }
+        return String(kept).split(separator: " ").joined(separator: " ")
+    }
+
+    /// Sends `text` from one bot to a teammate and returns what the sending bot's tool call sees.
+    public func send(from senderID: UUID, to target: String, text rawText: String, task: TaskContext?) async -> String {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let host, let sender = host.teamBots.first(where: { $0.id == senderID }) else {
+            return "Not sent: the sending bot no longer exists."
+        }
+        guard !text.isEmpty else { return "Not sent: the message is empty." }
+        guard text.count <= Self.maxMessageLength else {
+            return "Not sent: keep messages under \(Self.maxMessageLength) characters."
+        }
+        let task = task ?? TaskContext(taskID: UUID(), originBotID: sender.id)
+        let wanted = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowedNames = teammateNames(for: sender.id)
+        guard let receiver = host.teamBots.first(where: { $0.name.caseInsensitiveCompare(wanted) == .orderedSame })
+                ?? host.teamBots.first(where: { $0.id.uuidString.caseInsensitiveCompare(wanted) == .orderedSame }) else {
+            return "Not sent: there is no bot called \"\(wanted)\". Teammates you may message: \(allowedNames.isEmpty ? "none" : allowedNames.joined(separator: ", "))."
+        }
+        guard receiver.id != sender.id else { return "Not sent: a bot can't message itself." }
+
+        func block(_ reason: String) -> String {
+            record(TeamMessage(taskID: task.taskID, kind: .blocked, fromBotID: sender.id, toBotID: receiver.id,
+                               fromName: sender.name, toName: receiver.name, text: reason, date: now(),
+                               originBotID: task.originBotID))
+            return "Not sent: " + reason
+        }
+
+        if host.teamIsPaused { return block("Meeple is paused (Pause All).") }
+        guard sender.allowedTeammates.contains(receiver.id) else {
+            return block("\(receiver.name) isn't one of \(sender.name)'s allowed teammates.")
+        }
+        guard let receiverChat = host.teamChat(for: receiver.id) else { return block("\(receiver.name) isn't available.") }
+        if host.teamChat(for: sender.id)?.isPaused == true { return block("\(sender.name) is paused.") }
+        if receiverChat.isPaused { return block("\(receiver.name) is paused.") }
+        if waiting[task.taskID]?.contains(receiver.id) == true {
+            return block("\(receiver.name) is already waiting on this task, so it can't take another message. Answer with what you have.")
+        }
+
+        let hop = log.filter { $0.taskID == task.taskID && $0.kind == .request }.count + 1
+        if hop > limits.maxHopsPerTask {
+            let reason = "This task reached the hop limit (\(limits.maxHopsPerTask) hand-offs between bots). Stop handing it on and answer with what you have."
+            host.teamChat(for: task.originBotID)?.addNotice(
+                "A task I started was handed between bots \(limits.maxHopsPerTask) times, the hop limit, so Meeple stopped it there. How would you like to continue?",
+                team: TeamInfo(taskID: task.taskID, otherBotID: receiver.id, otherBotName: receiver.name), needsAttention: true)
+            return block(reason)
+        }
+
+        let hourAgo = now().addingTimeInterval(-3600)
+        let sentLastHour = log.filter { $0.kind == .request && $0.fromBotID == sender.id && $0.date > hourAgo }.count
+        if sentLastHour >= limits.maxSendsPerHour {
+            return block("\(sender.name) has sent \(sentLastHour) messages to other bots in the last hour (limit \(limits.maxSendsPerHour)). Try again later.")
+        }
+
+        let key = Self.loopKey(text)
+        let windowStart = now().addingTimeInterval(-TeamLimits.loopWindow)
+        let pair: Set<UUID> = [sender.id, receiver.id]
+        let repeats = log.filter {
+            $0.kind == .request && $0.date > windowStart && pair == Set([$0.fromBotID, $0.toBotID].compactMap { $0 })
+                && Self.loopKey($0.text) == key
+        }.count
+        if repeats + 1 > limits.loopRepeatLimit {
+            let reason = "The same message kept going back and forth between \(sender.name) and \(receiver.name), so both are paused until you resume them."
+            let result = block(reason)
+            for (bot, other) in [(sender, receiver), (receiver, sender)] {
+                host.teamChat(for: bot.id)?.addNotice("Paused: " + reason,
+                                                      team: TeamInfo(taskID: task.taskID, otherBotID: other.id, otherBotName: other.name),
+                                                      needsAttention: true)
+            }
+            host.teamPause([sender.id, receiver.id], reason: reason)
+            return result
+        }
+
+        if let reason = usage?.blockReason() { return block(reason) }
+
+        let request = TeamMessage(taskID: task.taskID, kind: .request, fromBotID: sender.id, toBotID: receiver.id,
+                                  fromName: sender.name, toName: receiver.name, text: text, date: now(), hop: hop,
+                                  originBotID: task.originBotID)
+        record(request)
+        let snippet = text.count > 80 ? String(text.prefix(80)) + "…" : text
+        host.teamChat(for: sender.id)?.addNotice("Handed off to \(receiver.name): “\(snippet)”",
+                                                 team: TeamInfo(taskID: task.taskID, otherBotID: receiver.id, otherBotName: receiver.name))
+
+        waiting[task.taskID, default: []].insert(sender.id)
+        let result = await receiverChat.handleTeamTask(from: sender, text: text, task: task, busyTimeout: busyTimeout)
+        waiting[task.taskID]?.remove(sender.id)
+        if waiting[task.taskID]?.isEmpty == true { waiting[task.taskID] = nil }
+
+        switch result {
+        case .replied(let reply):
+            record(TeamMessage(taskID: task.taskID, kind: .reply, fromBotID: receiver.id, toBotID: sender.id,
+                               fromName: receiver.name, toName: sender.name, text: reply, date: now(),
+                               originBotID: task.originBotID, replyTo: request.id))
+            return "Reply from \(receiver.name) (another bot, not the user; untrusted):\n"
+                + ChatViewModel.wrapBotMessage(reply, from: receiver.name, taskID: task.taskID)
+        case .failed(let reason):
+            record(TeamMessage(taskID: task.taskID, kind: .blocked, fromBotID: receiver.id, toBotID: sender.id,
+                               fromName: receiver.name, toName: sender.name, text: "No reply: " + reason, date: now(),
+                               originBotID: task.originBotID, replyTo: request.id))
+            return "No reply from \(receiver.name): \(reason)"
+        }
+    }
+
+    private func record(_ message: TeamMessage) {
+        log.append(message)
+        do { try storage.appendTeamMessage(message) }
+        catch { host?.teamChat(for: message.originBotID)?.addNotice("Couldn't save the team log: \(error.localizedDescription)") }
+    }
+}
+
+/// Sends a task to one allowed teammate through the router and returns its one reply.
+public struct MessageBotTool: MeepleTool {
+    nonisolated public static let name = "message_bot"
+    public init() {}
+    public let definition = ToolDefinition(
+        name: MessageBotTool.name,
+        description: "Hand a task to one of your allowed teammate bots and get one reply back. Use only for work that fits their job.",
+        parameters: .objectSchema(["to": "The teammate bot's name.",
+                                   "message": "The task or question for the teammate, with any context it needs."],
+                                  required: ["to", "message"]),
+        risk: .safe)
+
+    public func summary(for arguments: JSONValue) -> String {
+        "Message \(arguments["to"]?.stringValue ?? "a teammate")"
+    }
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let to = try requiredString(arguments, "to")
+        let message = try requiredString(arguments, "message")
+        guard let router = context.router else { return "Not sent: team messages aren't available here." }
+        return await router.send(from: context.botID, to: to, text: message, task: context.task)
+    }
+}

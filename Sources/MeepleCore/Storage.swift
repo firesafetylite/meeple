@@ -13,6 +13,8 @@ public enum StorageError: LocalizedError, Equatable {
 /// Plain files on disk:
 ///
 ///     <root>/settings.json
+///     <root>/usage.json                   today's model requests and estimated tokens
+///     <root>/team/messages.jsonl          every bot-to-bot message (router log)
 ///     <root>/bots/<bot-id>/bot.json       name, job, color, icon, unread
 ///     <root>/bots/<bot-id>/chat.jsonl     one message per line; a later line with the same id replaces an earlier one
 ///     <root>/bots/<bot-id>/memory.json    memory notes
@@ -199,6 +201,47 @@ public final class MeepleStorage: @unchecked Sendable {
         let folder = botFolder(botID)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(notes, to: memoryFile(botID))
+    }
+
+    // MARK: Team router log (JSON lines, append-only)
+
+    public var teamFile: URL { root.appendingPathComponent("team", isDirectory: true).appendingPathComponent("messages.jsonl") }
+
+    public func appendTeamMessage(_ message: TeamMessage) throws {
+        let file = teamFile
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var payload = try lineEncoder.encode(message)
+        payload.append(0x0A)
+        guard fm.fileExists(atPath: file.path) else {
+            try payload.write(to: file, options: .atomic)
+            return
+        }
+        let handle = try FileHandle(forUpdating: file)
+        defer { try? handle.close() }
+        let end = try handle.seekToEnd()
+        if end > 0 {
+            try handle.seek(toOffset: end - 1)
+            if try handle.read(upToCount: 1) != Data([0x0A]) { payload.insert(0x0A, at: 0) }
+            try handle.seekToEnd()
+        }
+        try handle.write(contentsOf: payload)
+    }
+
+    /// Unreadable lines are skipped (the file is never rewritten).
+    public func loadTeamMessages() -> [TeamMessage] {
+        guard let data = try? Data(contentsOf: teamFile) else { return [] }
+        return data.split(separator: UInt8(ascii: "\n")).compactMap { try? decoder.decode(TeamMessage.self, from: Data($0)) }
+    }
+
+    // MARK: Daily usage
+
+    public func loadUsage() -> DailyUsage? {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("usage.json")) else { return nil }
+        return try? decoder.decode(DailyUsage.self, from: data)
+    }
+
+    public func saveUsage(_ usage: DailyUsage) throws {
+        try write(usage, to: root.appendingPathComponent("usage.json"))
     }
 
     // MARK: Settings

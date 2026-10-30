@@ -6,6 +6,7 @@ public enum BotError: LocalizedError, Equatable {
     case nameTooLong
     case jobTooLong
     case notFound
+    case duplicateName
 
     public var errorDescription: String? {
         switch self {
@@ -13,6 +14,7 @@ public enum BotError: LocalizedError, Equatable {
         case .nameTooLong: return "Keep the name under \(AppModel.maxNameLength) characters."
         case .jobTooLong: return "Keep the job to one or two sentences (under \(AppModel.maxJobLength) characters)."
         case .notFound: return "That bot no longer exists."
+        case .duplicateName: return "Another bot already has that name. Pick a different one so teammates can tell them apart."
         }
     }
 }
@@ -39,14 +41,23 @@ public final class AppModel: ObservableObject {
     /// Used for new chats; tests shorten these.
     public var approvalTimeout: Duration = .seconds(120)
     public var maxToolRounds = 5
+    /// Bot-to-bot messages go only through this router.
+    public let router: TeamRouter
+    /// Today's model requests and estimated tokens, shared by every chat and the router.
+    public let usage: UsageMeter
 
     public init(storage: MeepleStorage, secrets: SecretStore,
                 makeProvider: ((AppSettings, SecretStore) -> ChatProvider)? = nil) {
         self.storage = storage
         self.secrets = secrets
         self.makeProvider = makeProvider ?? AppModel.liveProvider
-        self.settings = storage.loadSettings()
+        let loaded = storage.loadSettings()
+        let meter = UsageMeter(storage: storage, limits: loaded.limits)
+        self.settings = loaded
+        self.usage = meter
+        self.router = TeamRouter(storage: storage, limits: loaded.limits, usage: meter)
         self.bots = storage.loadBots()
+        router.host = self
         if let saved = settings.selectedBotID, bots.contains(where: { $0.id == saved }) {
             selectedBotID = saved
         } else {
@@ -76,6 +87,8 @@ public final class AppModel: ObservableObject {
                                model: settings.model, memory: memory(for: id))
         vm.approvalTimeout = approvalTimeout
         vm.maxToolRounds = maxToolRounds
+        vm.router = router
+        vm.usage = usage
         if isPaused { vm.pause() }
         vm.onReplyFinished = { [weak self] botID in self?.replyFinished(botID: botID) }
         vm.onNeedsAttention = { [weak self] botID in self?.replyFinished(botID: botID) }
@@ -106,13 +119,21 @@ public final class AppModel: ObservableObject {
         for vm in chats.values { vm.resume() }
     }
 
+    /// Resumes one bot paused by the loop check (Pause All still wins).
+    public func resumeBot(_ id: UUID) {
+        guard !isPaused else { return }
+        chats[id]?.resume()
+    }
+
     // MARK: Bots
 
     @discardableResult
     public func createBot(name: String, job: String, colorHex: String = BotPalette.defaultHex,
-                          icon: String = BotIcons.defaultIcon) throws -> Bot {
+                          icon: String = BotIcons.defaultIcon, allowedTeammates: [UUID] = []) throws -> Bot {
         let (cleanName, cleanJob) = try validate(name: name, job: job)
-        var bot = Bot(name: cleanName, job: cleanJob, colorHex: colorHex, icon: icon)
+        try checkUniqueName(cleanName, except: nil)
+        var bot = Bot(name: cleanName, job: cleanJob, colorHex: colorHex, icon: icon,
+                      allowedTeammates: cleanTeammates(allowedTeammates, for: nil))
         // Keep creation order stable even when two bots are made in the same instant.
         if let last = bots.last?.createdAt, bot.createdAt <= last { bot.createdAt = last.addingTimeInterval(0.001) }
         try storage.saveBot(bot)
@@ -124,14 +145,18 @@ public final class AppModel: ObservableObject {
     public func renameBot(id: UUID, to name: String) throws {
         guard var bot = bot(id) else { throw BotError.notFound }
         let (cleanName, _) = try validate(name: name, job: bot.job)
+        try checkUniqueName(cleanName, except: id)
         bot.name = cleanName
         try save(bot)
     }
 
     /// Edit name, job, color and icon together (the edit sheet).
-    public func updateBot(id: UUID, name: String, job: String, colorHex: String, icon: String) throws {
+    public func updateBot(id: UUID, name: String, job: String, colorHex: String, icon: String,
+                          allowedTeammates: [UUID]? = nil) throws {
         guard var bot = bot(id) else { throw BotError.notFound }
         let (cleanName, cleanJob) = try validate(name: name, job: job)
+        try checkUniqueName(cleanName, except: id)
+        if let allowedTeammates { bot.allowedTeammates = cleanTeammates(allowedTeammates, for: id) }
         bot.name = cleanName
         bot.job = cleanJob
         bot.colorHex = colorHex
@@ -147,6 +172,10 @@ public final class AppModel: ObservableObject {
         chats[id] = nil
         memories[id] = nil
         bots.remove(at: index)
+        for var other in bots where other.allowedTeammates.contains(id) {
+            other.allowedTeammates.removeAll { $0 == id }
+            try? save(other)
+        }
         if selectedBotID == id {
             let next = bots.indices.contains(index) ? bots[index] : bots.last
             select(next?.id)
@@ -176,6 +205,18 @@ public final class AppModel: ObservableObject {
         chats[bot.id]?.updateBot(bot)
     }
 
+    /// Teammates are found by name, so names must be unique (ignoring case).
+    private func checkUniqueName(_ name: String, except id: UUID?) throws {
+        if bots.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            throw BotError.duplicateName
+        }
+    }
+
+    private func cleanTeammates(_ ids: [UUID], for id: UUID?) -> [UUID] {
+        var seen = Set<UUID>()
+        return ids.filter { $0 != id && bot($0) != nil && seen.insert($0).inserted }
+    }
+
     private func validate(name: String, job: String) throws -> (String, String) {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanJob = job.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,6 +242,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// Saves the team limits and daily budget (values are clamped to sane ranges).
+    public func updateLimits(_ limits: TeamLimits) throws {
+        var next = settings
+        next.limits = limits.sanitized
+        try storage.saveSettings(next)
+        settings = next
+        router.limits = next.limits
+        usage.limits = next.limits
+    }
+
     /// Saves the key to the Keychain only. Never written to disk or logs by Meeple.
     public func setAPIKey(_ key: String) throws {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -220,5 +271,14 @@ public final class AppModel: ObservableObject {
     public func refreshAPIKeyState() {
         let key = (try? secrets.read(SecretKeys.xaiAPIKey)) ?? nil
         hasAPIKey = !(key ?? "").isEmpty
+    }
+}
+
+extension AppModel: TeamHost {
+    public var teamBots: [Bot] { bots }
+    public var teamIsPaused: Bool { isPaused }
+    public func teamChat(for id: UUID) -> ChatViewModel? { chat(for: id) }
+    public func teamPause(_ ids: [UUID], reason: String) {
+        for id in ids { chat(for: id)?.pause(reason: reason) }
     }
 }

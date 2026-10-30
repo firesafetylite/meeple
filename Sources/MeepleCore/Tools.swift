@@ -43,6 +43,10 @@ public struct ToolContext {
     public let filesFolder: URL
     public var now: () -> Date = { Date() }
     public var timeZone: TimeZone = .current
+    /// The app's message router (for `message_bot`).
+    public weak var router: TeamRouter?
+    /// The bot-to-bot task this tool call belongs to.
+    public var task: TaskContext?
 
     public init(botID: UUID, memory: BotMemory, filesFolder: URL) {
         self.botID = botID
@@ -80,7 +84,7 @@ public struct ToolRegistry {
     public init(_ tools: [any MeepleTool]) { self.tools = tools }
 
     public static func standard() -> ToolRegistry {
-        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool()])
+        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), MessageBotTool()])
     }
 
     public static var none: ToolRegistry { ToolRegistry([]) }
