@@ -1,7 +1,7 @@
 # Meeple
 
 A native Mac app (SwiftUI, macOS 14+) where you keep several AI bots. Each bot has its own
-name, job, color, icon and chat history. Version 0.1: plan steps 1 to 4.
+name, job, color, icon, memory and chat history. Version 0.2: plan steps 1 to 6.
 
 ## What works now
 
@@ -14,14 +14,34 @@ name, job, color, icon and chat history. Version 0.1: plan steps 1 to 4.
   The provider sits behind the `ChatProvider` protocol so others can be added later.
 - The API key is entered in Settings (⌘,) and stored **only in the macOS Keychain**
   (service `app.meeple.Meeple`, account `xai-api-key`). It's never written to a file or a log.
-- Everything else is saved as JSON (step 3):
+- **Per-bot memory (step 5).** Each bot keeps short notes in its own folder. The bot adds and
+  removes notes itself with the `remember` / `forget` tools, and the notes (newest first, about
+  4,000 characters max) go into its system prompt. Open **Memory** from the chat header, the
+  right-click menu or Bots ▸ Memory… to see, edit, add and delete every line.
+- **Tools with approval (step 6).** A tool has a name, a JSON argument schema and a risk level.
+  The model asks for a tool while streaming, Meeple runs it and sends the result back, and the
+  model carries on, up to 5 tool rounds per reply. Safe tools (`remember`, `forget`,
+  `get_current_time`) run directly. Risky tools always put an **approval card** in that bot's chat
+  with Approve / Deny and wait. Deny, a 2-minute timeout, Stop or Pause All mean the tool does not
+  run. Only a click on the card can approve; nothing the model or a bot writes can. The demo risky
+  tool `write_note_file` writes a `.txt` only into that bot's own `files/` folder.
+- **Pause All** (toolbar or ⇧⌘P) stops every reply at once, closes waiting cards without running
+  them, and blocks new replies and tools until Resume All. It isn't saved, so Meeple starts unpaused.
+- Everything else is saved as plain files (step 3):
 
 ```
 ~/Library/Application Support/Meeple/
   settings.json                 model, server address, selected bot (no key)
   bots/<bot-id>/bot.json        name, job, color, icon, unread
-  bots/<bot-id>/chat.json       that bot's messages
+  bots/<bot-id>/chat.jsonl      that bot's messages, one JSON object per line (appended)
+  bots/<bot-id>/memory.json     that bot's memory notes
+  bots/<bot-id>/files/          files written by approved tools
 ```
+
+Chats used to be one `chat.json` per bot. On first load it's converted to `chat.jsonl` and the
+old file is kept as `chat.json.migrated`, not deleted. If a line can't be read (for example the app
+quit mid-write), the whole file is copied to `chat.unreadable-<time>.jsonl` before the good lines
+are kept.
 
 ## Build, run, test
 
@@ -38,6 +58,7 @@ Handy switches (environment variables, for development):
 
 ```bash
 # Try the app with no key and no network: replies come from an offline echo bot.
+# It also demos tools: type "remember I like tea", "forget I like tea", "time" or "write file hello".
 MEEPLE_FAKE_PROVIDER=1 build/Meeple.app/Contents/MacOS/Meeple
 # Keep data somewhere else (e.g. a throwaway folder) instead of Application Support.
 MEEPLE_DATA_DIR=/tmp/meeple-play build/Meeple.app/Contents/MacOS/Meeple
@@ -48,10 +69,12 @@ You can also open `Package.swift` in Xcode and run the `Meeple` scheme.
 ## Code layout
 
 - `Sources/MeepleCore/` — everything testable: `Models.swift` (Bot, ChatMessage, AppSettings,
-  system prompt), `Storage.swift` (JSON files), `Secrets.swift` (Keychain), `SSEParser.swift`,
+  system prompt, memory notes, approval info), `JSONValue.swift`, `Storage.swift` (files, JSONL, migration),
+  `BotMemory.swift`, `Tools.swift` (tool protocol, registry, built-in tools), `Secrets.swift` (Keychain), `SSEParser.swift`,
   `ChatProvider.swift` (protocol, xAI/OpenAI-compatible provider, offline fake),
-  `ChatViewModel.swift` (one bot's chat), `AppModel.swift` (bot list, selection, settings).
-- `Sources/Meeple/` — SwiftUI views: app, sidebar, chat, bot editor sheet, settings.
+  `ChatViewModel.swift` (one bot's chat and the tool loop with approvals), `AppModel.swift`
+  (bot list, selection, settings, memories, Pause All).
+- `Sources/Meeple/` — SwiftUI views: app, sidebar, chat (with approval cards), memory sheet, bot editor sheet, settings.
 - `Tests/MeepleCoreTests/` — unit tests (see TESTING.md).
 
 ## Defaults chosen for the plan's open questions
@@ -59,7 +82,9 @@ You can also open `Package.swift` in Xcode and run the `Meeple` scheme.
 1. Who it's for: just the owner for now (single user, no accounts).
 2. AI provider: xAI Grok first, with the owner's own API key. Default model `grok-4`, changeable in Settings.
 3. First connector (later): GitHub.
-4. Signing: no paid Apple Developer account assumed. The app is ad-hoc signed locally (`codesign --sign -`).
+4. Signing: no paid Apple Developer account, and Meeple is just for the owner for now. The app is
+   ad-hoc signed locally (`codesign --sign -`) and not signed or notarized for distribution.
+   Private updates will come later through Sparkle. Sparkle is not added yet.
 5. When bots run: only while the Mac is awake and the app is open.
 6. Look: clean, simple native macOS look; plain text "Meeple" logo, no custom artwork yet.
 7. Roles: every bot is equal; no lead bot yet.
@@ -71,14 +96,16 @@ Platform: macOS 14+, Swift only, no third-party dependencies.
 - Ad-hoc signing changes with every build, so after a rebuild macOS may ask once to let
   Meeple read its Keychain item. Click "Always Allow". A real Developer ID would fix this.
 - Not yet tried against the live xAI API; streaming is tested against a mock server.
-- Chats are stored as one JSON file per bot and rewritten on each message. Fine for normal
-  use; very long chats may want SQLite later.
+- Chats are appended line by line and tidied automatically. A reply's text is saved when each
+  round finishes, so a crash mid-stream loses only that round's partial text.
+- Tool calling is tested against a mock server and scripted providers, not yet against the live
+  xAI API. Tool-call streaming follows the OpenAI format, which xAI documents as compatible.
+- The approval timeout (2 minutes) and the tool-round cap (5) are fixed for now, not settings.
 - No markdown rendering in messages yet.
 
 ## What's next (designed for, not built)
 
-- Per-bot memory (a `memory/` folder inside each bot's folder).
-- Tools with an approval card before anything runs.
+- Sparkle for private updates.
 - Bot-to-bot messages through a router with hop and rate limits.
 - Connectors over MCP (GitHub first).
 - A background helper so routines can run when the window is closed.
