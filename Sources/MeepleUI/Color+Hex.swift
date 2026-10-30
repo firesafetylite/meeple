@@ -45,7 +45,8 @@ public struct BotAvatar: View {
         if lookingAround {
             TimelineView(.animation) { context in
                 MeepleIconView(icon: icon, color: fill, faceColor: face,
-                               lookOffset: LookAround.offset(at: context.date.timeIntervalSinceReferenceDate))
+                               lookOffset: LookAround.offset(at: context.date.timeIntervalSinceReferenceDate),
+                               eyeOpenness: LookAround.eyeOpenness(at: context.date.timeIntervalSinceReferenceDate))
                     .frame(width: size, height: size)
             }
             .accessibilityHidden(true)
@@ -63,6 +64,13 @@ public enum LookAround {
         (0, 0, 0), (1.4, 0, 0), (1.9, -3, -0.6), (3.0, -3, -0.6),
         (3.6, 3, 0), (4.6, 3, 0), (5.1, 0, 0), (6, 0, 0),
     ]
+
+    /// Eyes stay open and blink briefly every four seconds.
+    public static func eyeOpenness(at time: TimeInterval) -> CGFloat {
+        let p = time.truncatingRemainder(dividingBy: 4)
+        guard p > 3.7, p < 3.9 else { return 1 }
+        return CGFloat(abs(p - 3.8) / 0.1)
+    }
 
     public static func offset(at time: TimeInterval) -> CGSize {
         let p = time.truncatingRemainder(dividingBy: 6)

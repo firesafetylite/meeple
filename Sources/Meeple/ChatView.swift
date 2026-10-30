@@ -3,6 +3,7 @@ import MeepleCore
 import MeepleUI
 
 struct ChatView: View {
+    @State private var botMessagesExpanded = false
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
     @ObservedObject var chat: ChatViewModel
@@ -28,7 +29,7 @@ struct ChatView: View {
                 Text(chat.bot.name).font(.system(size: 14, weight: .semibold))
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(chat.isPaused || model.isPaused ? MeepleTheme.muted : MeepleTheme.pastel)
+                        .fill(chat.isPaused || model.isPaused ? MeepleTheme.muted : Color(red: 0.40, green: 0.80, blue: 0.50))
                         .frame(width: 6, height: 6)
                     if !chat.bot.job.isEmpty {
                         Text(chat.bot.job).lineLimit(1)
@@ -103,15 +104,18 @@ struct ChatView: View {
                             } else if message.kind == .notice {
                                 NoticeRow(message: message) { task in ui.teamFeed = TeamFeedRequest(focus: task) }
                             } else if message.isFromBot {
-                                BotMessageRow(message: message)
+                                BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded)
                             } else if message.role == .tool {
-                                ToolResultRow(message: message)
+                                ToolResultRow(message: message, expanded: botMessagesExpanded)
                             } else {
                                 MessageBubble(message: message)
                             }
                         }
                         .id(message.id)
                     }
+                    Button("") { botMessagesExpanded.toggle() }
+                        .keyboardShortcut("c", modifiers: .control)
+                        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: 620)
@@ -198,8 +202,8 @@ struct MessageBubble: View {
                         .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
                     }
                 }
-                if let calls = message.toolCalls, !calls.isEmpty {
-                    Label("Asked to use: " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
+                if let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty {
+                    Label("Using " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
                         .font(.system(size: 12))
                         .foregroundStyle(MeepleTheme.muted)
                 }
@@ -213,17 +217,36 @@ struct MessageBubble: View {
 /// A tool's result, shown small and quiet.
 struct ToolResultRow: View {
     let message: ChatMessage
+    var expanded = false
+
+    /// For `message_bot`: the other bot's reply with the safety wrapper text removed.
+    private var botReply: (name: String, body: String)? {
+        guard message.toolName == "message_bot" else { return nil }
+        let text = message.content
+        guard let start = text.range(of: "\n---\n") else { return nil }
+        var body = String(text[start.upperBound...])
+        if let end = body.range(of: "\n</bot_message>") { body = String(body[..<end.lowerBound]) }
+        var name = "Another bot"
+        if text.hasPrefix("Reply from "), let paren = text.range(of: " (") {
+            name = String(text[text.index(text.startIndex, offsetBy: 11)..<paren.lowerBound])
+        }
+        return (name, body.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 
     var body: some View {
-        Label {
-            Text("\(message.toolName ?? "tool"): \(message.content)")
-                .textSelection(.enabled)
-                .lineLimit(4)
-        } icon: {
-            Image(systemName: "gearshape")
+        if let reply = botReply {
+            BotMessageRow(sender: "\(reply.name) replied", text: reply.body, expanded: expanded)
+        } else {
+            Label {
+                Text("\(message.toolName ?? "tool"): \(message.content)")
+                    .textSelection(.enabled)
+                    .lineLimit(expanded ? nil : 4)
+            } icon: {
+                Image(systemName: "gearshape")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(MeepleTheme.muted)
         }
-        .font(.system(size: 12))
-        .foregroundStyle(MeepleTheme.muted)
     }
 }
 
@@ -295,18 +318,28 @@ struct NoticeRow: View {
     }
 }
 
-/// A message another bot sent through the router. Clearly not from the user.
+/// A message another bot sent through the router. Long ones are cut short until expanded with Ctrl+C.
 struct BotMessageRow: View {
-    let message: ChatMessage
+    let sender: String
+    let text: String
+    let expanded: Bool
+    static let previewLimit = 400
+
+    private var isLong: Bool { text.count > Self.previewLimit || text.filter { $0 == "\n" }.count > 6 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("From bot \(message.team?.otherBotName ?? "?") — not from you", systemImage: "person.2")
+            Label(sender, systemImage: "person.2")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
-            Text(message.content)
+            Text(text)
                 .font(.system(size: 14))
+                .lineLimit(expanded || !isLong ? nil : 6)
                 .textSelection(.enabled)
+            if isLong && !expanded {
+                Text("Shortened. Press Ctrl+C to show full bot messages.")
+                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

@@ -46,7 +46,7 @@ public struct MemoryPane: View {
                         }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.6)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
                 }
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -73,56 +73,61 @@ public struct MemoryPane: View {
     private var meter: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("\(memory.notes.count) \(memory.notes.count == 1 ? "note" : "notes")").font(.headline)
+                Text("\(memory.notes.count) \(memory.notes.count == 1 ? "note" : "notes")").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Text("\(budget.used.formatted()) / \(budget.limit.formatted()) characters in the prompt")
+                Text("\(budget.used.formatted()) / \(budget.limit.formatted())")
                     .font(.caption).foregroundStyle(MeepleTheme.muted).monospacedDigit()
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
+                    Capsule().fill(MeepleTheme.selection)
                     Capsule().fill(budget.fraction > 0.85 ? MeepleTheme.danger : tint)
                         .frame(width: max(budget.used > 0 ? 6 : 0, geo.size.width * budget.fraction))
                 }
             }
-            .frame(height: 6)
+            .frame(height: 4)
             .animation(.snappy, value: budget.used)
             Text(budget.isFull
                  ? "\(budget.leftOut) older \(budget.leftOut == 1 ? "note doesn't" : "notes don't") fit and \(budget.leftOut == 1 ? "is" : "are") left out of the prompt."
-                 : "Added to \(bot.name)'s instructions in every chat. \(bot.name) can add and forget notes too.")
-                .font(.caption).foregroundStyle(budget.isFull ? MeepleTheme.danger : .secondary)
+                 : "Added to \(bot.name)'s instructions in every chat.")
+                .font(.caption).foregroundStyle(budget.isFull ? MeepleTheme.danger : MeepleTheme.muted)
         }
     }
 
     private var addRow: some View {
         HStack(spacing: 8) {
-            TextField("Add something for \(bot.name) to remember…", text: $draft)
-                .textFieldStyle(.roundedBorder)
+            TextField("", text: $draft, prompt: Text("Add something for \(bot.name) to remember…"))
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(MeepleTheme.hairline))
                 .focused($addFocused)
                 .onSubmit(add)
             Button("Add", action: add)
+                .buttonStyle(MeepleButtonStyle(primary: true))
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
     private var emptyState: some View {
         VStack(spacing: 10) {
-            BotAvatar(colorHex: bot.colorHex, icon: MeepleIcon(body: bot.meepleIcon.body, eyes: .sleepy).string, size: 56)
-            Text("Nothing remembered yet").font(.headline)
+            BotAvatar(bot: bot, size: 44)
+            Text("Nothing remembered yet").font(.system(size: 14, weight: .semibold))
             Text("Notes you add here, or that \(bot.name) saves, shape every chat.")
-                .font(.callout).foregroundStyle(MeepleTheme.muted).multilineTextAlignment(.center)
+                .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted).multilineTextAlignment(.center)
             Button {
                 draft = Self.example
                 addFocused = true
             } label: {
-                Text("Try: “\(Self.example)”").font(.callout)
+                Text("Try: “\(Self.example)”").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Capsule().fill(tint.opacity(0.14)))
+            .background(Capsule().fill(MeepleTheme.selection))
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
+        .padding(.vertical, 40)
     }
 
     private func add() {
@@ -177,7 +182,7 @@ struct NoteCard: View {
                         .onAppear { focused = true }
                     HStack {
                         Spacer()
-                        Button("Cancel", action: onCancel).controlSize(.small)
+                        Button("Cancel", action: onCancel).buttonStyle(MeepleButtonStyle())
                         Button("Save", action: onSave).buttonStyle(MeepleButtonStyle(primary: true))
                     }
                 } else {

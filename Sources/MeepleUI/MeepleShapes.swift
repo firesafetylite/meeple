@@ -63,6 +63,31 @@ public enum MeepleGeometry {
     }
 
     public static let faceLineWidth: CGFloat = 3
+
+    /// Eye centres in the 48-unit space, for the awake face where the eyes are open.
+    public static func eyeCenters(_ body: MeepleIcon.Body) -> [CGPoint] {
+        switch body {
+        case .flower: return [p(19, 23), p(28, 23)]
+        case .blob: return [p(16, 22), p(32, 22)]
+        case .cloud: return [p(22, 28), p(32, 28)]
+        case .star: return [p(19, 22), p(29, 22)]
+        case .ghost: return [p(18, 23.5), p(30, 23.5)]
+        case .bean: return [p(21, 21), p(32, 23)]
+        }
+    }
+
+    /// The mouth, for bodies that have one.
+    public static func mouth(_ body: MeepleIcon.Body) -> Path {
+        var f = Path()
+        func quad(_ a: CGPoint, _ ctl: CGPoint, _ b: CGPoint) { f.move(to: a); f.addQuadCurve(to: b, control: ctl) }
+        switch body {
+        case .blob: quad(p(19, 31), p(24, 35), p(29, 31))
+        case .star: quad(p(21, 30), p(24, 32.5), p(27, 30))
+        case .bean: quad(p(23, 32), p(26, 34), p(29, 32))
+        default: break
+        }
+        return f
+    }
 }
 
 /// The blob silhouette as a Shape (scaled to fit, centered).
@@ -81,7 +106,11 @@ public struct MeepleIconView: View {
     public var faceColor: Color
     /// Shifts the face inside the blob, in the 48-unit drawing space (for looking around).
     public var lookOffset: CGSize
-    public init(icon: MeepleIcon, color: Color, faceColor: Color = MeepleTheme.face, lookOffset: CGSize = .zero) {
+    /// nil draws the normal face. 0 to 1 draws open eyes (1 fully open, 0 mid-blink).
+    public var eyeOpenness: CGFloat?
+    public init(icon: MeepleIcon, color: Color, faceColor: Color = MeepleTheme.face, lookOffset: CGSize = .zero,
+                eyeOpenness: CGFloat? = nil) {
+        self.eyeOpenness = eyeOpenness
         self.lookOffset = lookOffset
         self.icon = icon
         self.color = color
@@ -97,8 +126,18 @@ public struct MeepleIconView: View {
         Canvas { ctx, size in
             let t = Self.fit(CGRect(origin: .zero, size: size))
             ctx.fill(MeepleGeometry.body(icon.body).applying(t), with: .color(color))
-            ctx.stroke(MeepleGeometry.face(icon.body).applying(CGAffineTransform(translationX: lookOffset.width, y: lookOffset.height)).applying(t), with: .color(faceColor),
-                       style: StrokeStyle(lineWidth: MeepleGeometry.faceLineWidth * t.a, lineCap: .round, lineJoin: .round))
+            let shift = CGAffineTransform(translationX: lookOffset.width, y: lookOffset.height)
+            let style = StrokeStyle(lineWidth: MeepleGeometry.faceLineWidth * t.a, lineCap: .round, lineJoin: .round)
+            if let open = eyeOpenness {
+                ctx.stroke(MeepleGeometry.mouth(icon.body).applying(shift).applying(t), with: .color(faceColor), style: style)
+                for c in MeepleGeometry.eyeCenters(icon.body) {
+                    let h = 7.0 * max(open, 0.12), w = 4.6
+                    let r = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+                    ctx.fill(Path(ellipseIn: r).applying(shift).applying(t), with: .color(faceColor))
+                }
+            } else {
+                ctx.stroke(MeepleGeometry.face(icon.body).applying(shift).applying(t), with: .color(faceColor), style: style)
+            }
         }
         .accessibilityHidden(true)
     }
