@@ -6,7 +6,7 @@ Run everything:
 cd ~/Developer/Meeple && ./scripts/test.sh
 ```
 
-90 unit tests, all offline. No real API calls are made: streaming is tested with a mock
+110 unit tests, all offline. No real API calls are made: streaming is tested with a mock
 network layer (`MockURLProtocol`) and fake providers, and the API key uses an in-memory store.
 Test data goes to a temporary folder that is removed after each test.
 
@@ -22,6 +22,8 @@ Test data goes to a temporary folder that is removed after each test.
 | `ToolLoopTests` (8) | tools offered to the model, safe tool runs and result goes back, forget, several rounds and several calls per round, **round cap** (and no dangling calls afterwards), unknown tool and bad arguments, current time, `write_note_file` stays inside the bot's folder |
 | `ApprovalTests` (8) | **approve** runs once, **deny** doesn't run and the model is told, **timeout** doesn't run (late click ignored), model text or arguments can't approve, wrong id and double answers ignored, Stop while waiting, waiting card from a previous run expires on load, `write_note_file` never writes without approval |
 | `PauseAllTests` (4) | stops every stream, refuses sends until Resume (including chats opened while paused), closes a waiting card without running it, blocks safe tools in the same round |
+| `TeamRouterTests` (16) | **routing and the one-reply flow** (hand-off line, receiver gets one labelled message, sender gets one wrapped reply), untrusted wrapping and tag neutralizing, tool offered only with teammates, **disallowed**, unknown and self targets, **Pause All** blocks the router, **hop limit** (and the notice in the origin chat), hop counting along a chain, reply-back refusal (no deadlock), **rate limit** per hour, **loop check** pauses both bots until resume, **daily budget** in router and chat, **persistence** of the log, old files still load, unique names, **feed grouping** by task, offline `ask` demo |
+| `TeamApprovalTests` (4) | **approval isolation**: a risky tool asked for by the receiver shows a card only in the receiver's chat; the sender's text and the sender's `approve` can't run it, only a click in the receiver's chat can; deny; Pause All while waiting; a bot message is never sent to the model as a plain user message |
 
 ## Manual check (no key needed)
 
@@ -39,7 +41,13 @@ MEEPLE_FAKE_PROVIDER=1 MEEPLE_DATA_DIR=/tmp/meeple-play build/Meeple.app/Content
 7. Type `write file hello`; an approval card appears. Deny it (nothing is written), then try again
    and Approve: `/tmp/meeple-play/bots/<id>/files/demo.txt` appears. Leave one waiting for 2 minutes to see it time out.
 8. Start a reply, then press Pause All: everything stops, the composer is disabled, and a banner offers Resume All.
-9. Afterwards: `rm -rf /tmp/meeple-play`.
+9. Make bots `A` and `B`. Edit A, tick B under Allowed teammates. In A type `ask B: summarize my week`:
+   A shows a hand-off line, B shows "From bot A — not from you", A gets B's reply. Click View thread
+   (or ⇧⌘T) to see it in the Team Feed.
+10. In Settings ▸ Team and daily budget, set hops per task to 0 and Save Limits; ask again and A's chat
+    says the hop limit was hit. Set the daily request limit to 1 to see the budget message. Restore defaults.
+11. Remove B from A's teammates; `ask B: …` now just echoes (the tool isn't offered).
+12. Afterwards: `rm -rf /tmp/meeple-play`.
 
 ## Manual check with a real key
 

@@ -27,6 +27,23 @@ name, job, color, icon, memory and chat history. Version 0.2: plan steps 1 to 6.
   tool `write_note_file` writes a `.txt` only into that bot's own `files/` folder.
 - **Pause All** (toolbar or ⇧⌘P) stops every reply at once, closes waiting cards without running
   them, and blocks new replies and tools until Resume All. It isn't saved, so Meeple starts unpaused.
+- **Bot-to-bot messages (step 7).** Bots never talk directly; one **router** carries every
+  message. A bot can use the `message_bot` tool (safe, but routed) to send one task to a teammate
+  and get **one reply** back. Each bot has **Allowed teammates** (default none) in New Bot / Edit;
+  the tool is only offered to a bot that has some. Bot names must be unique because teammates are
+  found by name. The sender's chat shows a hand-off line with **View thread**; the receiver's chat
+  shows the message labelled "From bot X — not from you". **Team Feed** (⇧⌘T or the sidebar
+  button) shows every message grouped by task (one user turn and everything it sets off).
+- **Limits** (Settings ▸ Team and daily budget): hops per task (default 5; when hit, the
+  originating bot's chat asks you what to do), 20 messages per bot per hour, a loop check (the same
+  message bouncing between two bots more than twice in 10 minutes pauses both until you press
+  Resume in their chat), allowed-teammates checks, Pause All blocks the router, and a **daily budget**
+  (default 500 model requests and ~1,000,000 estimated tokens; 0 = no cap) that both chat and the
+  router respect, with a clear "Today's budget is used up" message.
+- **Safety:** messages from other bots go into the receiver's prompt inside a `<bot_message>`
+  block marked untrusted and "not from the user"; tags inside the text are neutralized, and the
+  reply sent back to the sender is wrapped the same way. A bot can never approve for you: approval
+  cards only appear in, and only respond to your click in, the chat of the bot that wants the tool.
 - Everything else is saved as plain files (step 3):
 
 ```
@@ -36,6 +53,8 @@ name, job, color, icon, memory and chat history. Version 0.2: plan steps 1 to 6.
   bots/<bot-id>/chat.jsonl      that bot's messages, one JSON object per line (appended)
   bots/<bot-id>/memory.json     that bot's memory notes
   bots/<bot-id>/files/          files written by approved tools
+  team/messages.jsonl           every bot-to-bot message (sender, receiver, task, text, time)
+  usage.json                    today's request and token count for the daily budget
 ```
 
 Chats used to be one `chat.json` per bot. On first load it's converted to `chat.jsonl` and the
@@ -58,7 +77,8 @@ Handy switches (environment variables, for development):
 
 ```bash
 # Try the app with no key and no network: replies come from an offline echo bot.
-# It also demos tools: type "remember I like tea", "forget I like tea", "time" or "write file hello".
+# It also demos tools: type "remember I like tea", "forget I like tea", "time", "write file hello",
+# and "ask <teammate>: <task>" (needs that teammate allowed in Edit Bot).
 MEEPLE_FAKE_PROVIDER=1 build/Meeple.app/Contents/MacOS/Meeple
 # Keep data somewhere else (e.g. a throwaway folder) instead of Application Support.
 MEEPLE_DATA_DIR=/tmp/meeple-play build/Meeple.app/Contents/MacOS/Meeple
@@ -73,8 +93,9 @@ You can also open `Package.swift` in Xcode and run the `Meeple` scheme.
   `BotMemory.swift`, `Tools.swift` (tool protocol, registry, built-in tools), `Secrets.swift` (Keychain), `SSEParser.swift`,
   `ChatProvider.swift` (protocol, xAI/OpenAI-compatible provider, offline fake),
   `ChatViewModel.swift` (one bot's chat and the tool loop with approvals), `AppModel.swift`
-  (bot list, selection, settings, memories, Pause All).
-- `Sources/Meeple/` — SwiftUI views: app, sidebar, chat (with approval cards), memory sheet, bot editor sheet, settings.
+  (bot list, selection, settings, memories, Pause All), `Team.swift` (limits, team messages,
+  feed grouping, daily usage meter), `TeamRouter.swift` (the router and the `message_bot` tool).
+- `Sources/Meeple/` — SwiftUI views: app, sidebar, chat (with approval cards, hand-off and bot-message rows), team feed, memory sheet, bot editor sheet, settings.
 - `Tests/MeepleCoreTests/` — unit tests (see TESTING.md).
 
 ## Defaults chosen for the plan's open questions
@@ -102,11 +123,15 @@ Platform: macOS 14+, Swift only, no third-party dependencies.
   xAI API. Tool-call streaming follows the OpenAI format, which xAI documents as compatible.
 - The approval timeout (2 minutes) and the tool-round cap (5) are fixed for now, not settings.
 - No markdown rendering in messages yet.
+- A loop pause is not saved, so restarting Meeple clears it. Hop/rate history is saved.
+- Token counts for the budget are estimates (characters ÷ 4), not the provider's bill.
+- If the receiving bot is busy answering you, the sender waits for it (up to 5 minutes).
+- The hop limit counts every hand-off in a task (depth and breadth), not just chain length.
+- A bot can't message a bot that is already waiting in the same chain (prevents deadlock).
 
 ## What's next (designed for, not built)
 
 - Sparkle for private updates.
-- Bot-to-bot messages through a router with hop and rate limits.
 - Connectors over MCP (GitHub first).
 - A background helper so routines can run when the window is closed.
 - Routines (scheduled jobs) and group rooms with several bots.
