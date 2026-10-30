@@ -1,14 +1,43 @@
 #!/usr/bin/env bash
 # Builds Meeple.app into ./build (release by default). Ad-hoc signed; no Apple Developer account needed.
+#
+# Sparkle settings baked into Info.plist:
+#   SUFeedURL      read from .feed-url.txt (gitignored, private). Never printed. Skipped if the file is missing,
+#                  in which case the app builds fine but never checks for updates.
+#   SUPublicEDKey  scripts/sparkle-public-key.txt (public half; the private key stays in the login Keychain)
+#   CFBundleVersion scripts/build-number.txt (bumped by scripts/make-release.sh)
 set -euo pipefail
+set +x   # never trace: the feed URL must not reach the terminal or logs
 cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
+VERSION="${MEEPLE_VERSION:-0.1.0}"
+BUILD_NUMBER="$(tr -d '[:space:]' < scripts/build-number.txt)"
+PUBLIC_KEY="$(tr -d '[:space:]' < scripts/sparkle-public-key.txt)"
+FEED_FILE="${MEEPLE_FEED_URL_FILE:-.feed-url.txt}"
+
+./scripts/fetch-sparkle.sh >/dev/null
 swift build -c "$CONFIG"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Meeple"
 APP="build/Meeple.app"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Meeple"
+ditto Vendor/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
+if ! otool -l "$APP/Contents/MacOS/Meeple" | grep -q "@executable_path/../Frameworks"; then
+  install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Meeple"
+fi
+
+FEED_XML=""
+if [[ -f "$FEED_FILE" ]]; then
+  FEED_URL="$(tr -d '[:space:]' < "$FEED_FILE")"
+  FEED_URL="${FEED_URL//&/&amp;}"; FEED_URL="${FEED_URL//</&lt;}"; FEED_URL="${FEED_URL//>/&gt;}"
+  FEED_XML="  <key>SUFeedURL</key><string>${FEED_URL}</string>"
+  unset FEED_URL
+  FEED_NOTE="update feed: set (from $FEED_FILE)"
+else
+  FEED_NOTE="update feed: none ($FEED_FILE missing); Check for Updates stays off"
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -19,13 +48,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>app.meeple.Meeple</string>
   <key>CFBundleExecutable</key><string>Meeple</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+${FEED_XML}
+  <key>SUPublicEDKey</key><string>${PUBLIC_KEY}</string>
 </dict>
 </plist>
 PLIST
+unset FEED_XML
+
+# Ad-hoc sign inside-out: Sparkle's helpers and framework first, then the app.
+codesign --force --deep --sign - "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --force --sign - --identifier app.meeple.Meeple "$APP"
-echo "Built $APP"
+codesign --verify --deep --strict "$APP"
+echo "Built $APP (version $VERSION, build $BUILD_NUMBER; $FEED_NOTE)"

@@ -26,6 +26,10 @@ struct ContentView: View {
             TeamFeedView(router: model.router, focus: request.focus)
                 .environmentObject(model)
         }
+        .sheet(isPresented: $ui.connectorsOpen) {
+            ConnectorsView(manager: model.connectors)
+                .environmentObject(model)
+        }
         .sheet(item: $ui.editor) { editor in
             BotEditorSheet(editor: editor)
                 .environmentObject(model)
