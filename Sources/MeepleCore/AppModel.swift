@@ -45,6 +45,8 @@ public final class AppModel: ObservableObject {
     public let router: TeamRouter
     /// Today's model requests and estimated tokens, shared by every chat and the router.
     public let usage: UsageMeter
+    /// MCP connectors (settings in connectors.json, tokens in the Keychain).
+    public let connectors: ConnectorManager
 
     public init(storage: MeepleStorage, secrets: SecretStore,
                 makeProvider: ((AppSettings, SecretStore) -> ChatProvider)? = nil) {
@@ -56,8 +58,10 @@ public final class AppModel: ObservableObject {
         self.settings = loaded
         self.usage = meter
         self.router = TeamRouter(storage: storage, limits: loaded.limits, usage: meter)
+        self.connectors = ConnectorManager(root: storage.root, secrets: secrets)
         self.bots = storage.loadBots()
         router.host = self
+        connectors.isPaused = { [weak self] in self?.isPaused ?? true }
         if let saved = settings.selectedBotID, bots.contains(where: { $0.id == saved }) {
             selectedBotID = saved
         } else {
@@ -89,6 +93,7 @@ public final class AppModel: ObservableObject {
         vm.maxToolRounds = maxToolRounds
         vm.router = router
         vm.usage = usage
+        vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
         if isPaused { vm.pause() }
         vm.onReplyFinished = { [weak self] botID in self?.replyFinished(botID: botID) }
         vm.onNeedsAttention = { [weak self] botID in self?.replyFinished(botID: botID) }
@@ -172,6 +177,7 @@ public final class AppModel: ObservableObject {
         chats[id] = nil
         memories[id] = nil
         bots.remove(at: index)
+        connectors.forgetBot(id)
         for var other in bots where other.allowedTeammates.contains(id) {
             other.allowedTeammates.removeAll { $0 == id }
             try? save(other)

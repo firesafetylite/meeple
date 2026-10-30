@@ -67,7 +67,7 @@ public struct OpenAICompatibleProvider: ChatProvider {
         if let calls = m.toolCalls, !calls.isEmpty {
             o["tool_calls"] = .array(calls.map { call in
                 ["id": .string(call.id), "type": "function",
-                 "function": ["name": .string(call.name), "arguments": .string(call.arguments)]]
+                 "function": ["name": .string(ToolWireName.encode(call.name)), "arguments": .string(call.arguments)]]
             })
         }
         if m.role == .tool, let id = m.toolCallID { o["tool_call_id"] = .string(id) }
@@ -76,7 +76,7 @@ public struct OpenAICompatibleProvider: ChatProvider {
 
     public static func wireTool(_ t: ToolDefinition) -> JSONValue {
         ["type": "function",
-         "function": ["name": .string(t.name), "description": .string(t.description), "parameters": t.parameters]]
+         "function": ["name": .string(ToolWireName.encode(t.name)), "description": .string(t.description), "parameters": t.parameters]]
     }
 
     public func makeRequest(_ chat: ChatRequest, key: String) throws -> URLRequest {
@@ -130,7 +130,7 @@ public struct OpenAICompatibleProvider: ChatProvider {
                         guard !partial.isEmpty else { return }
                         let calls = partial.keys.sorted().map { index -> ToolCall in
                             let p = partial[index]!
-                            return ToolCall(id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name, arguments: p.arguments)
+                            return ToolCall(id: p.id.isEmpty ? "call_\(index)" : p.id, name: ToolWireName.decode(p.name), arguments: p.arguments)
                         }
                         partial = [:]
                         continuation.yield(.toolCalls(calls))

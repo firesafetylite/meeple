@@ -29,6 +29,8 @@ public final class ChatViewModel: ObservableObject {
     public var model: String
     public let memory: BotMemory
     public var tools: ToolRegistry
+    /// Tools from connectors this bot may use right now (set by AppModel; re-read every round).
+    public var connectorTools: (() -> [any MeepleTool])?
     public var maxToolRounds = 5
     public var approvalTimeout: Duration = .seconds(120)
     /// Called when a reply finishes (success or error); the app uses it for unread dots.
@@ -72,7 +74,15 @@ public final class ChatViewModel: ObservableObject {
     /// Tools sent to the model. `message_bot` only when a router exists and the bot has teammates.
     public var offeredTools: [ToolDefinition] {
         let canMessage = router != nil && !bot.allowedTeammates.isEmpty
-        return tools.definitions.filter { $0.name != MessageBotTool.name || canMessage }
+        let builtIn = tools.definitions.filter { $0.name != MessageBotTool.name || canMessage }
+        let names = Set(builtIn.map(\.name))
+        return builtIn + (connectorTools?() ?? []).map(\.definition).filter { !names.contains($0.name) }
+    }
+
+    /// Finds a built-in or connector tool by its name (only if it's offered right now).
+    private func findTool(_ name: String) -> (any MeepleTool)? {
+        guard offeredTools.contains(where: { $0.name == name }) else { return nil }
+        return tools.tool(named: name) ?? connectorTools?().first { $0.definition.name == name }
     }
 
     /// The label that wraps a message from another bot in the receiving bot's prompt.
@@ -326,7 +336,7 @@ public final class ChatViewModel: ObservableObject {
 
     private func execute(_ call: ToolCall) async -> String {
         if let status = blockedStatus { return "Not run: " + status.notRunReason }
-        guard let tool = tools.tool(named: call.name), offeredTools.contains(where: { $0.name == call.name }) else {
+        guard let tool = findTool(call.name) else {
             return "Error: there is no tool called \"\(call.name)\"."
         }
         guard let arguments = try? JSONValue.parse(call.arguments), case .object = arguments else {
