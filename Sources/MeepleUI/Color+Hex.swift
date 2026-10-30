@@ -21,15 +21,18 @@ public struct BotAvatar: View {
     let colorHex: String
     let icon: MeepleIcon
     var size: CGFloat
+    /// When true the face glances around every few seconds.
+    var lookingAround = false
 
-    public init(colorHex: String, icon: String, size: CGFloat = 28) {
+    public init(colorHex: String, icon: String, size: CGFloat = 28, lookingAround: Bool = false) {
+        self.lookingAround = lookingAround
         self.colorHex = colorHex
         self.icon = MeepleIcon.migrate(icon)
         self.size = size
     }
 
-    public init(bot: Bot, size: CGFloat = 28) {
-        self.init(colorHex: bot.colorHex, icon: bot.icon, size: size)
+    public init(bot: Bot, size: CGFloat = 28, lookingAround: Bool = false) {
+        self.init(colorHex: bot.colorHex, icon: bot.icon, size: size, lookingAround: lookingAround)
     }
 
     public static func fill(for hex: String) -> (Color, Color) {
@@ -39,8 +42,58 @@ public struct BotAvatar: View {
 
     public var body: some View {
         let (fill, face) = Self.fill(for: colorHex)
-        MeepleIconView(icon: icon, color: fill, faceColor: face)
-            .frame(width: size, height: size)
+        if lookingAround {
+            TimelineView(.animation) { context in
+                MeepleIconView(icon: icon, color: fill, faceColor: face,
+                               lookOffset: LookAround.offset(at: context.date.timeIntervalSinceReferenceDate))
+                    .frame(width: size, height: size)
+            }
             .accessibilityHidden(true)
+        } else {
+            MeepleIconView(icon: icon, color: fill, faceColor: face)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A slow glance left, then right, then back to centre, repeating every six seconds.
+public enum LookAround {
+    static let keyframes: [(t: Double, x: Double, y: Double)] = [
+        (0, 0, 0), (1.4, 0, 0), (1.9, -3, -0.6), (3.0, -3, -0.6),
+        (3.6, 3, 0), (4.6, 3, 0), (5.1, 0, 0), (6, 0, 0),
+    ]
+
+    public static func offset(at time: TimeInterval) -> CGSize {
+        let p = time.truncatingRemainder(dividingBy: 6)
+        for i in 1..<keyframes.count where p <= keyframes[i].t {
+            let a = keyframes[i - 1], b = keyframes[i]
+            let f = (p - a.t) / (b.t - a.t)
+            let e = f * f * (3 - 2 * f)
+            return CGSize(width: a.x + (b.x - a.x) * e, height: a.y + (b.y - a.y) * e)
+        }
+        return .zero
+    }
+}
+
+/// Three dots that rise and fade in turn while a bot is thinking.
+public struct ThinkingDots: View {
+    public init() {}
+    public var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    let wave = (sin(t * 6 - Double(i) * 0.9) + 1) / 2
+                    Circle()
+                        .fill(MeepleTheme.muted)
+                        .frame(width: 6, height: 6)
+                        .opacity(0.35 + 0.65 * wave)
+                        .offset(y: -3 * wave)
+                }
+            }
+            .frame(height: 16)
+        }
+        .accessibilityLabel("Thinking")
     }
 }

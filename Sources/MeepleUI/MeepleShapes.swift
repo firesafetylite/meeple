@@ -79,7 +79,10 @@ public struct MeepleIconView: View {
     public var icon: MeepleIcon
     public var color: Color
     public var faceColor: Color
-    public init(icon: MeepleIcon, color: Color, faceColor: Color = MeepleTheme.face) {
+    /// Shifts the face inside the blob, in the 48-unit drawing space (for looking around).
+    public var lookOffset: CGSize
+    public init(icon: MeepleIcon, color: Color, faceColor: Color = MeepleTheme.face, lookOffset: CGSize = .zero) {
+        self.lookOffset = lookOffset
         self.icon = icon
         self.color = color
         self.faceColor = faceColor
@@ -94,7 +97,7 @@ public struct MeepleIconView: View {
         Canvas { ctx, size in
             let t = Self.fit(CGRect(origin: .zero, size: size))
             ctx.fill(MeepleGeometry.body(icon.body).applying(t), with: .color(color))
-            ctx.stroke(MeepleGeometry.face(icon.body).applying(t), with: .color(faceColor),
+            ctx.stroke(MeepleGeometry.face(icon.body).applying(CGAffineTransform(translationX: lookOffset.width, y: lookOffset.height)).applying(t), with: .color(faceColor),
                        style: StrokeStyle(lineWidth: MeepleGeometry.faceLineWidth * t.a, lineCap: .round, lineJoin: .round))
         }
         .accessibilityHidden(true)

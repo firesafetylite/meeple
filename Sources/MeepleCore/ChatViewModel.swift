@@ -27,6 +27,7 @@ public final class ChatViewModel: ObservableObject {
 
     public var provider: ChatProvider
     public var model: String
+    public var thinkingLevel: ThinkingLevel = .auto
     public let memory: BotMemory
     public var tools: ToolRegistry
     /// Tools from connectors this bot may use right now (set by AppModel; re-read every round).
@@ -317,7 +318,10 @@ public final class ChatViewModel: ObservableObject {
             }
             let reply = ChatMessage(role: .assistant, content: "")
             messages.append(reply)
-            let request = ChatRequest(messages: requestMessages(), model: model, tools: offeredTools)
+            let outgoing = requestMessages()
+            let lastUser = outgoing.last(where: { $0.role == .user })?.content ?? ""
+            let effort = thinkingLevel.effort(model: model, lastUserText: lastUser, usesTools: !offeredTools.isEmpty, toolRounds: toolRounds)
+            let request = ChatRequest(messages: outgoing, model: model, tools: offeredTools, reasoningEffort: effort)
             var calls: [ToolCall] = []
             var failed = false
             do {

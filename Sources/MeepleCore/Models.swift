@@ -246,6 +246,41 @@ public struct MemoryNote: Codable, Identifiable, Equatable, Sendable {
 }
 
 /// App-wide settings, stored as `settings.json`. The API key is NOT here; it lives in the Keychain.
+/// How hard a reasoning-capable model should think. Auto picks per request.
+public enum ThinkingLevel: String, Codable, CaseIterable, Sendable {
+    case auto, off, low, medium, high
+
+    public var title: String {
+        switch self {
+        case .auto: return "Auto"
+        case .off: return "Off"
+        case .low: return "Low"
+        case .medium: return "Medium"
+        case .high: return "High"
+        }
+    }
+
+    /// Only models known to take `reasoning_effort` get it; others would reject the extra field.
+    public static func supportsReasoning(model: String) -> Bool {
+        let m = model.lowercased()
+        return m.hasPrefix("o1") || m.hasPrefix("o3") || m.hasPrefix("o4") || m.contains("gpt-5")
+            || m.contains("grok-3-mini")
+    }
+
+    /// The `reasoning_effort` value to send, or nil to send nothing.
+    public func effort(model: String, lastUserText: String, usesTools: Bool, toolRounds: Int) -> String? {
+        guard Self.supportsReasoning(model: model) else { return nil }
+        switch self {
+        case .off: return nil
+        case .low, .medium, .high: return rawValue
+        case .auto:
+            if toolRounds > 0 || lastUserText.count > 1_500 { return "high" }
+            if usesTools || lastUserText.count > 300 { return "medium" }
+            return "low"
+        }
+    }
+}
+
 public struct AppSettings: Codable, Equatable, Sendable {
     public static let defaultModel = "grok-4"
     public static let defaultBaseURL = "https://api.x.ai/v1"
@@ -259,10 +294,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// macOS notifications when a bot finishes or needs you while Meeple isn't in front. Off by default;
     /// permission is asked only when the user turns this on.
     public var notificationsEnabled: Bool
+    public var thinkingLevel: ThinkingLevel
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
-                limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false) {
+                limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto) {
+        self.thinkingLevel = thinkingLevel
         self.limits = limits
         self.notificationsEnabled = notificationsEnabled
         self.selectedBotID = selectedBotID
@@ -279,6 +316,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         limits = try c.decodeIfPresent(TeamLimits.self, forKey: .limits) ?? TeamLimits()
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
+        thinkingLevel = try c.decodeIfPresent(ThinkingLevel.self, forKey: .thinkingLevel) ?? .auto
     }
 }
 

@@ -99,6 +99,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// Model ids the API at `baseURL` offers, using the saved key.
+    public func availableModels(baseURL: String) async throws -> [String] {
+        let u = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secrets = self.secrets
+        let provider = OpenAICompatibleProvider(id: "models", baseURL: u.isEmpty ? AppSettings.defaultBaseURL : u) {
+            try secrets.read(SecretKeys.xaiAPIKey)
+        }
+        return try await provider.listModels()
+    }
+
     public var selectedBot: Bot? { bots.first { $0.id == selectedBotID } }
 
     public func bot(_ id: UUID) -> Bot? { bots.first { $0.id == id } }
@@ -115,6 +125,7 @@ public final class AppModel: ObservableObject {
         vm.usage = usage
         vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
         vm.isSystemAsleep = isAsleep
+        vm.thinkingLevel = settings.thinkingLevel
         if isPaused { vm.pause() }
         if let saved = loopPauses[id] { vm.pause(reason: saved.reason) }
         vm.onReplyFinished = { [weak self] botID in self?.attention(botID: botID, kind: .replyFinished) }
@@ -382,16 +393,18 @@ public final class AppModel: ObservableObject {
 
     // MARK: Settings and API key
 
-    public func updateSettings(model: String, baseURL: String) throws {
+    public func updateSettings(model: String, baseURL: String, thinkingLevel: ThinkingLevel? = nil) throws {
         var next = settings
         let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let u = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         next.model = m.isEmpty ? AppSettings.defaultModel : m
         next.baseURL = u.isEmpty ? AppSettings.defaultBaseURL : u
+        if let thinkingLevel { next.thinkingLevel = thinkingLevel }
         try storage.saveSettings(next)
         settings = next
         for vm in chats.values {
             vm.model = next.model
+            vm.thinkingLevel = next.thinkingLevel
             vm.provider = makeProvider(next, secrets)
         }
     }

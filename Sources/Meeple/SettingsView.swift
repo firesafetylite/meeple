@@ -7,6 +7,10 @@ struct SettingsView: View {
     @State private var keyField = ""
     @State private var modelName = ""
     @State private var baseURL = ""
+    @State private var thinking = ThinkingLevel.auto
+    @State private var modelList: [String] = []
+    @State private var loadingModels = false
+    @State private var modelListNote: String?
     @AppStorage("meeple.appearance") private var appearance = AppearanceChoice.system.rawValue
     @State private var status: String?
     @State private var limits = TeamLimits()
@@ -44,11 +48,28 @@ struct SettingsView: View {
             }
             Section("API address and model") {
                 TextField("API address", text: $baseURL, prompt: Text(AppSettings.defaultBaseURL))
-                TextField("Model", text: $modelName, prompt: Text(AppSettings.defaultModel))
+                if modelList.isEmpty {
+                    TextField("Model", text: $modelName, prompt: Text(AppSettings.defaultModel))
+                } else {
+                    Picker("Model", selection: $modelName) {
+                        if !modelList.contains(modelName) { Text(modelName).tag(modelName) }
+                        ForEach(modelList, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                HStack {
+                    Button(loadingModels ? "Loading…" : (modelList.isEmpty ? "Load Model List" : "Refresh List")) { loadModels() }
+                        .disabled(!model.hasAPIKey || loadingModels)
+                    if let modelListNote { Text(modelListNote).font(.caption).foregroundStyle(.secondary) }
+                }
+                Picker("Thinking", selection: $thinking) {
+                    ForEach(ThinkingLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text("Auto thinks more for long or tool-using requests and less for quick chat. Only models that support a reasoning setting use it; others ignore it.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Any OpenAI-compatible API works, for example https://api.openai.com/v1, a local server like http://localhost:11434/v1, or xAI. Meeple adds /chat/completions to the address. Leave the address empty to use xAI.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Save") {
-                    do { try model.updateSettings(model: modelName, baseURL: baseURL); status = "Settings saved." }
+                    do { try model.updateSettings(model: modelName, baseURL: baseURL, thinkingLevel: thinking); status = "Settings saved." }
                     catch { status = error.localizedDescription }
                 }
             }
@@ -91,8 +112,27 @@ struct SettingsView: View {
             modelName = model.settings.model
             baseURL = model.settings.baseURL
             limits = model.settings.limits
+            thinking = model.settings.thinkingLevel
             model.refreshAPIKeyState()
+            if model.hasAPIKey && modelList.isEmpty { loadModels() }
             loginItem.refresh()
+        }
+    }
+
+    private func loadModels() {
+        loadingModels = true
+        modelListNote = nil
+        let url = baseURL
+        Task {
+            do {
+                let ids = try await model.availableModels(baseURL: url)
+                modelList = ids
+                modelListNote = ids.isEmpty ? "The API listed no models." : "\(ids.count) models"
+            } catch {
+                modelList = []
+                modelListNote = "Couldn't load the list. Type the model name instead."
+            }
+            loadingModels = false
         }
     }
 }

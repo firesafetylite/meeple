@@ -26,8 +26,11 @@ public struct ChatRequest: Sendable {
     public var messages: [ChatMessage]
     public var model: String
     public var tools: [ToolDefinition]
+    /// OpenAI-style `reasoning_effort` ("low", "medium", "high"); nil sends nothing.
+    public var reasoningEffort: String?
 
-    public init(messages: [ChatMessage], model: String, tools: [ToolDefinition] = []) {
+    public init(messages: [ChatMessage], model: String, tools: [ToolDefinition] = [], reasoningEffort: String? = nil) {
+        self.reasoningEffort = reasoningEffort
         self.messages = messages
         self.model = model
         self.tools = tools
@@ -98,8 +101,36 @@ public struct OpenAICompatibleProvider: ChatProvider {
             "messages": .array(chat.messages.map(Self.wireMessage)),
         ]
         if !chat.tools.isEmpty { body["tools"] = .array(chat.tools.map(Self.wireTool)) }
+        if let effort = chat.reasoningEffort { body["reasoning_effort"] = .string(effort) }
         request.httpBody = try JSONEncoder().encode(JSONValue.object(body))
         return request
+    }
+
+    /// Model ids from `GET {baseURL}/models`, sorted. Throws if the API can't be reached or answers badly.
+    public func listModels() async throws -> [String] {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.host != nil else {
+            throw ProviderError.invalidBaseURL(baseURL)
+        }
+        guard let key = try apiKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
+            throw ProviderError.missingAPIKey
+        }
+        url.append(path: "models")
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw ProviderError.badResponse("The API didn't return a model list.")
+        }
+        return try Self.parseModelIDs(data)
+    }
+
+    public static func parseModelIDs(_ data: Data) throws -> [String] {
+        struct List: Decodable { struct Item: Decodable { let id: String }; let data: [Item] }
+        let list = try JSONDecoder().decode(List.self, from: data)
+        return Array(Set(list.data.map(\.id))).sorted()
     }
 
     public func stream(_ chat: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {

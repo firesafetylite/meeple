@@ -23,7 +23,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            BotAvatar(bot: chat.bot, size: 28)
+            BotAvatar(bot: chat.bot, size: 28, lookingAround: !chat.isPaused)
             VStack(alignment: .leading, spacing: 1) {
                 Text(chat.bot.name).font(.system(size: 14, weight: .semibold))
                 HStack(spacing: 5) {
@@ -188,11 +188,15 @@ struct MessageBubble: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if !message.content.isEmpty || message.toolCalls == nil {
+                    if message.content.isEmpty && !message.isError {
+                        ThinkingDots().padding(.vertical, 4)
+                    } else {
                     Text(message.content.isEmpty ? "…" : message.content)
                         .font(.system(size: 14))
                         .lineSpacing(7)
                         .textSelection(.enabled)
                         .foregroundStyle(message.isError ? MeepleTheme.danger : MeepleTheme.text)
+                    }
                 }
                 if let calls = message.toolCalls, !calls.isEmpty {
                     Label("Asked to use: " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
