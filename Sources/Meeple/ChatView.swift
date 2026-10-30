@@ -118,7 +118,7 @@ struct ChatView: View {
                         .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .frame(maxWidth: 620)
+                .frame(maxWidth: ChatLayout.columnWidth)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
@@ -157,7 +157,7 @@ struct ChatView: View {
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
-        .frame(maxWidth: 620)
+        .frame(maxWidth: ChatLayout.columnWidth)
         .padding(.horizontal, 24)
         .padding(.bottom, 18)
         .padding(.top, 4)
@@ -187,7 +187,7 @@ struct MessageBubble: View {
                     .padding(.horizontal, 13)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 14).fill(MeepleTheme.bubble))
-                    .frame(maxWidth: 440, alignment: .trailing)
+                    .frame(maxWidth: ChatLayout.columnWidth * 0.78, alignment: .trailing)
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -208,7 +208,6 @@ struct MessageBubble: View {
                         .foregroundStyle(MeepleTheme.muted)
                 }
             }
-            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -294,7 +293,7 @@ struct ApprovalCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(pending ? MeepleTheme.pastel.opacity(0.7) : MeepleTheme.hairline))
     }
 }
@@ -346,4 +345,9 @@ struct BotMessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(MeepleTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
+}
+
+/// One content width for messages and the message box, so they line up at any window size.
+enum ChatLayout {
+    static let columnWidth: CGFloat = 760
 }
