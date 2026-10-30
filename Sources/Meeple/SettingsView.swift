@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel

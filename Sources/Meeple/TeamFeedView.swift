@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 
 /// Every bot-to-bot message, grouped by task: who asked whom for what, and the reply.
 struct TeamFeedView: View {

@@ -54,10 +54,10 @@ final class AppModelTests: XCTestCase {
         let model = makeModel()
         let bot = try model.createBot(name: "A", job: "Old job.")
         let chat = try XCTUnwrap(model.chat(for: bot.id))
-        try model.updateBot(id: bot.id, name: "Writer", job: "Edits my essays.", colorHex: "#9B51E0", icon: "book.fill")
+        try model.updateBot(id: bot.id, name: "Writer", job: "Edits my essays.", colorHex: "#9B51E0", icon: "meeple:ghost:wink")
         XCTAssertEqual(chat.bot.name, "Writer")
         XCTAssertTrue(chat.requestMessages().first!.content.contains("Edits my essays."))
-        XCTAssertEqual(storage.loadBots().first?.icon, "book.fill")
+        XCTAssertEqual(storage.loadBots().first?.icon, "meeple:ghost:wink")
     }
 
     func testDeleteRemovesOnlyThatBotAndSelectsAnother() throws {

@@ -3,6 +3,7 @@ import SwiftUI
 import ServiceManagement
 import UserNotifications
 import MeepleCore
+import MeepleUI
 
 /// Keeps Meeple running with no window: closing the last window doesn't quit.
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -38,7 +39,9 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
         super.init()
         Self.shared = self
         if Self.isBundledApp {
-            model.notifier = LiveNotifier()
+            let notifier = LiveNotifier()
+            notifier.model = model
+            model.notifier = notifier
             UNUserNotificationCenter.current().delegate = self
         }
         let app = NotificationCenter.default
@@ -104,6 +107,8 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
 /// UserNotifications. Permission is requested only from Settings (via AppModel).
 @MainActor
 final class LiveNotifier: Notifier {
+    /// Looks up a bot so the notification can show its meeple.
+    weak var model: AppModel?
     func requestPermission() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
@@ -113,10 +118,21 @@ final class LiveNotifier: Notifier {
         content.title = notification.title
         content.body = notification.body
         content.userInfo = ["botID": notification.botID.uuidString]
+        if let bot = model?.bot(notification.botID), let attachment = Self.iconAttachment(bot) {
+            content.attachments = [attachment]
+        }
         // No categoryIdentifier: the notification has no buttons.
         let request = UNNotificationRequest(identifier: "\(notification.botID.uuidString)-\(notification.kind.rawValue)",
                                             content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    /// The bot's meeple as a PNG in the temp folder (UserNotifications moves the file).
+    private static func iconAttachment(_ bot: Bot) -> UNNotificationAttachment? {
+        guard let png = MeepleRenderer.pngData(icon: bot.meepleIcon, colorHex: bot.colorHex) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("meeple-icon-\(UUID().uuidString).png")
+        guard (try? png.write(to: url)) != nil else { return nil }
+        return try? UNNotificationAttachment(identifier: "icon", url: url)
     }
 }
 

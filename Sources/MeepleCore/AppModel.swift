@@ -316,7 +316,7 @@ public final class AppModel: ObservableObject {
         bot.name = cleanName
         bot.job = cleanJob
         bot.colorHex = colorHex
-        bot.icon = icon
+        bot.icon = MeepleIcon.migrate(icon).string
         try save(bot)
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 import Sparkle
 
 @main
@@ -51,10 +52,12 @@ struct MeepleApp: App {
                     if model.isPaused { model.resumeAll() } else { model.pauseAll() }
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
-                Button("Memory…") {
-                    if let id = model.selectedBotID { ui.memoryFor = BotRef(id: id) }
-                }
-                .disabled(model.selectedBotID == nil)
+                Button("Bot Settings…") { ui.open(.botsMenuSettings(model.selectedBotID)) }
+                    .keyboardShortcut(",", modifiers: [.command, .option])
+                    .disabled(model.selectedBotID == nil)
+                Button("Memory…") { ui.open(.botsMenuMemory(model.selectedBotID)) }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(model.selectedBotID == nil)
                 Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                 Button("Connectors…") { ui.connectorsOpen = true }
@@ -81,21 +84,16 @@ struct MeepleApp: App {
 final class UIState: ObservableObject {
     enum Editor: Identifiable, Equatable {
         case create
-        case edit(UUID)
-        var id: String {
-            switch self {
-            case .create: return "create"
-            case .edit(let id): return id.uuidString
-            }
-        }
+        var id: String { "create" }
     }
 
     @Published var editor: Editor?
     @Published var renaming: UUID?
     @Published var renameText = ""
     @Published var confirmingDelete: UUID?
-    /// The bot whose Memory sheet is open.
-    @Published var memoryFor: BotRef?
+    /// The open per-bot settings sheet and its tab.
+    @Published var botSettings: BotSettingsRequest?
+    func open(_ entry: BotSettingsEntry) { if let r = entry.request { botSettings = r } }
     /// The Team feed sheet, optionally scrolled to one task.
     @Published var teamFeed: TeamFeedRequest?
     /// The Connectors sheet.
@@ -128,6 +126,3 @@ struct TeamFeedRequest: Identifiable, Equatable {
     let focus: UUID?
 }
 
-struct BotRef: Identifiable, Equatable {
-    let id: UUID
-}

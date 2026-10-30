@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
@@ -17,10 +18,8 @@ struct ContentView: View {
                 EmptyStateView()
             }
         }
-        .sheet(item: $ui.memoryFor) { ref in
-            if let bot = model.bot(ref.id), let memory = model.memory(for: ref.id) {
-                MemoryView(bot: bot, memory: memory)
-            }
+        .sheet(item: $ui.botSettings) { request in
+            BotSettingsView(model: model, request: request) { ui.connectorsOpen = true }
         }
         .sheet(item: $ui.teamFeed) { request in
             TeamFeedView(router: model.router, focus: request.focus)

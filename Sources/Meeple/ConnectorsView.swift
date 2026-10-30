@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 
 /// Lists MCP connectors: add by URL (+ optional token kept only in Keychain), turn on/off,
 /// choose which bots may use each one, refresh its tool list, or remove it.

@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "Meeple", targets: ["Meeple"]),
         .library(name: "MeepleCore", targets: ["MeepleCore"]),
+        .library(name: "MeepleUI", targets: ["MeepleUI"]),
     ],
     dependencies: [
         // Official MCP Swift SDK, used for connectors.
@@ -17,7 +18,10 @@ let package = Package(
         // scripts/fetch-sparkle.sh (SPM's own artifact download hung on this Mac).
         .binaryTarget(name: "Sparkle", path: "Vendor/Sparkle/Sparkle.xcframework"),
         .target(name: "MeepleCore", dependencies: [.product(name: "MCP", package: "swift-sdk")]),
-        .executableTarget(name: "Meeple", dependencies: ["MeepleCore", "Sparkle"]),
+        // Shared SwiftUI pieces (meeple icons, bot settings, memory), testable and renderable to PNG.
+        .target(name: "MeepleUI", dependencies: ["MeepleCore"]),
+        .executableTarget(name: "Meeple", dependencies: ["MeepleCore", "MeepleUI", "Sparkle"]),
         .testTarget(name: "MeepleCoreTests", dependencies: ["MeepleCore", .product(name: "MCP", package: "swift-sdk")]),
+        .testTarget(name: "MeepleUITests", dependencies: ["MeepleUI", "MeepleCore"]),
     ]
 )

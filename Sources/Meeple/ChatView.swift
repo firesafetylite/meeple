@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 
 struct ChatView: View {
     @EnvironmentObject var model: AppModel
@@ -22,7 +23,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            BotAvatar(colorHex: chat.bot.colorHex, icon: chat.bot.icon, size: 30)
+            BotAvatar(bot: chat.bot, size: 36)
             VStack(alignment: .leading, spacing: 1) {
                 Text(chat.bot.name).font(.headline)
                 if !chat.bot.job.isEmpty {
@@ -30,13 +31,20 @@ struct ChatView: View {
                 }
             }
             Spacer()
-            Button { ui.memoryFor = BotRef(id: chat.bot.id) } label: {
-                Label("Memory (\(chat.memory.notes.count))", systemImage: "brain")
+            Button { ui.open(.chatHeaderMemory(chat.bot.id)) } label: {
+                Label("\(chat.memory.notes.count)", systemImage: "brain")
             }
             .help("See and edit what \(chat.bot.name) remembers")
+            Button { ui.open(.chatHeaderSettings(chat.bot.id)) } label: {
+                Image(systemName: "gearshape")
+            }
+            .help("\(chat.bot.name) settings")
         }
+        .buttonStyle(.borderless)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(LinearGradient(colors: [Color(hex: chat.bot.colorHex).opacity(0.14), .clear],
+                                   startPoint: .leading, endPoint: .trailing))
     }
 
     private var apiKeyBanner: some View {

@@ -1,5 +1,6 @@
 import SwiftUI
 import MeepleCore
+import MeepleUI
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
@@ -16,8 +17,8 @@ struct SidebarView: View {
                                 ui.renameText = bot.name
                                 ui.renaming = bot.id
                             }
-                            Button("Edit…") { ui.editor = .edit(bot.id) }
-                            Button("Memory…") { ui.memoryFor = BotRef(id: bot.id) }
+                            Button("Bot Settings…") { ui.open(.contextMenuSettings(bot.id)) }
+                            Button("Memory…") { ui.open(.contextMenuMemory(bot.id)) }
                             Divider()
                             Button("Delete…", role: .destructive) { ui.confirmingDelete = bot.id }
                         }
@@ -62,7 +63,7 @@ struct BotRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            BotAvatar(colorHex: bot.colorHex, icon: bot.icon, size: 28)
+            BotAvatar(bot: bot, size: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(bot.name)
                     .fontWeight(bot.hasUnread ? .semibold : .regular)

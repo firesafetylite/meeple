@@ -8,7 +8,7 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var job: String
     /// Color as "#RRGGBB".
     public var colorHex: String
-    /// SF Symbol name.
+    /// "meeple:<body>:<eyes>" (see `MeepleIcon`). Older SF Symbol names are migrated on load.
     public var icon: String
     public var createdAt: Date
     /// Drives the unread dot in the sidebar.
@@ -24,7 +24,7 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.name = name
         self.job = job
         self.colorHex = colorHex
-        self.icon = icon
+        self.icon = MeepleIcon.migrate(icon).string
         self.createdAt = createdAt.roundedToMilliseconds
         self.hasUnread = hasUnread
     }
@@ -37,7 +37,7 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         job = try c.decodeIfPresent(String.self, forKey: .job) ?? ""
         colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? BotPalette.defaultHex
-        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? BotIcons.defaultIcon
+        icon = MeepleIcon.migrate(try c.decodeIfPresent(String.self, forKey: .icon) ?? "").string
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         hasUnread = try c.decodeIfPresent(Bool.self, forKey: .hasUnread) ?? false
         allowedTeammates = try c.decodeIfPresent([UUID].self, forKey: .allowedTeammates) ?? []
@@ -53,12 +53,11 @@ public enum BotPalette {
 }
 
 public enum BotIcons {
-    public static let all: [String] = [
-        "person.fill", "sparkles", "brain.head.profile", "hammer.fill",
-        "book.fill", "paintbrush.fill", "chart.bar.fill", "envelope.fill",
-        "calendar", "terminal.fill", "music.note", "leaf.fill",
-    ]
-    public static let defaultIcon = "person.fill"
+    public static let defaultIcon = MeepleIcon.default.string
+}
+
+extension Bot {
+    public var meepleIcon: MeepleIcon { MeepleIcon.migrate(icon) }
 }
 
 public enum ChatRole: String, Codable, Sendable {
@@ -291,14 +290,9 @@ public enum SystemPromptBuilder {
             if memory.isEmpty {
                 prompt += "\n\nMemory notes: none yet."
             } else {
-                var lines: [String] = []
-                var used = 0
-                for note in memory.reversed() {   // newest first until the budget runs out
-                    let line = "- [\(note.shortID)] \(note.text)"
-                    if used + line.count > memoryCharacterBudget { break }
-                    used += line.count
-                    lines.insert(line, at: 0)
-                }
+                // Newest first until the budget runs out (MemoryBrowser.budget shows the same).
+                let fit = MemoryBrowser.budget(memory).included
+                let lines = memory.suffix(fit).map(MemoryBrowser.promptLine)
                 prompt += "\n\nMemory notes:\n" + lines.joined(separator: "\n")
                 if lines.count < memory.count { prompt += "\n(\(memory.count - lines.count) older notes left out for space.)" }
             }
