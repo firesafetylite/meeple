@@ -22,6 +22,16 @@ APP="build/Meeple.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Meeple"
+
+# App icon: liquid glass icon made in Icon Composer format, compiled by actool
+# into Assets.car (glass look) plus an .icns fallback.
+ICON_SRC="$PWD/Resources/Icon/MeepleGlass.icon"
+if [ -d "$ICON_SRC" ]; then
+  ICON_OUT="$(mktemp -d)"
+  xcrun actool "$ICON_SRC" --compile "$ICON_OUT" --platform macosx --minimum-deployment-target 26.0 \
+    --app-icon MeepleGlass --output-partial-info-plist "$ICON_OUT/partial.plist" >/dev/null
+  cp "$ICON_OUT/Assets.car" "$ICON_OUT/MeepleGlass.icns" "$APP/Contents/Resources/"
+fi
 ditto Vendor/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$APP/Contents/MacOS/Meeple" | grep -q "@executable_path/../Frameworks"; then
   install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Meeple"
@@ -47,6 +57,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Meeple</string>
   <key>CFBundleIdentifier</key><string>app.meeple.Meeple</string>
   <key>CFBundleExecutable</key><string>Meeple</string>
+  <key>CFBundleIconFile</key><string>MeepleGlass</string>
+  <key>CFBundleIconName</key><string>MeepleGlass</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>

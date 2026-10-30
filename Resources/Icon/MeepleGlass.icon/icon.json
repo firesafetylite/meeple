@@ -1,0 +1,14 @@
+{
+  "fill" : { "automatic-gradient" : "srgb:0.14902,0.14510,0.13725,1.00000" },
+  "groups" : [
+    {
+      "layers" : [
+        { "image-name" : "eyes.png", "name" : "eyes", "glass" : false },
+        { "image-name" : "flower.png", "name" : "flower", "glass" : true }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : true, "value" : 0.4 }
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}
