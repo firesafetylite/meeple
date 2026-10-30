@@ -8,9 +8,16 @@ let package = Package(
         .executable(name: "Meeple", targets: ["Meeple"]),
         .library(name: "MeepleCore", targets: ["MeepleCore"]),
     ],
+    dependencies: [
+        // Official MCP Swift SDK, used for connectors.
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1"),
+    ],
     targets: [
-        .target(name: "MeepleCore"),
-        .executableTarget(name: "Meeple", dependencies: ["MeepleCore"]),
-        .testTarget(name: "MeepleCoreTests", dependencies: ["MeepleCore"]),
+        // Sparkle 2.10.1's official SPM xcframework, fetched + checksum-verified by
+        // scripts/fetch-sparkle.sh (SPM's own artifact download hung on this Mac).
+        .binaryTarget(name: "Sparkle", path: "Vendor/Sparkle/Sparkle.xcframework"),
+        .target(name: "MeepleCore", dependencies: [.product(name: "MCP", package: "swift-sdk")]),
+        .executableTarget(name: "Meeple", dependencies: ["MeepleCore", "Sparkle"]),
+        .testTarget(name: "MeepleCoreTests", dependencies: ["MeepleCore", .product(name: "MCP", package: "swift-sdk")]),
     ]
 )
