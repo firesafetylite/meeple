@@ -2,92 +2,215 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// Every bot-to-bot message, grouped by task: who asked whom for what, and the reply.
+/// Bot-to-bot conversations, one per task: a list with a summary title for each, and a chat to read.
 struct TeamFeedView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var router: TeamRouter
     let focus: UUID?
+    @State private var selected: UUID?
+    @State private var didApplyFocus = false
 
     var body: some View {
         let threads = router.threads
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Team Feed").font(.system(size: 15, weight: .semibold))
-                Spacer()
-            }
-            if threads.isEmpty {
-                Text("No messages between bots yet. Give a bot allowed teammates in its edit sheet.")
-                    .foregroundStyle(MeepleTheme.muted)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group {
+            if let id = selected, let thread = threads.first(where: { $0.taskID == id }) {
+                ConversationView(thread: thread) { selected = nil }
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(threads) { thread in
-                                ThreadCard(thread: thread, highlighted: thread.taskID == focus)
-                                    .id(thread.taskID)
-                            }
-                        }
-                    }
-                    .onAppear { if let focus { proxy.scrollTo(focus, anchor: .top) } }
-                }
+                list(threads)
             }
         }
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(MeepleTheme.window)
         .foregroundStyle(MeepleTheme.text)
+        .onAppear {
+            if !didApplyFocus { selected = focus; didApplyFocus = true }
+        }
+        .onChange(of: focus) { _, new in if let new { selected = new } }
+    }
+
+    private func list(_ threads: [TeamThread]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Team Feed")
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 18)
+                .frame(height: 52, alignment: .leading)
+            Hairline()
+            if threads.isEmpty {
+                Text("No conversations between bots yet. Give a bot allowed teammates in its edit sheet.")
+                    .foregroundStyle(MeepleTheme.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(40)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(threads) { thread in
+                            Button { selected = thread.taskID } label: {
+                                ThreadRow(thread: thread)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: ChatLayout.columnWidth)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
     }
 }
 
-private struct ThreadCard: View {
+private enum FeedText {
+    /// A short summary title from the request that started the conversation.
+    static func summary(_ thread: TeamThread) -> String {
+        let first = thread.exchanges.first?.request ?? thread.blocked.first
+        let text = (first?.text ?? "Conversation").trimmingCharacters(in: .whitespacesAndNewlines)
+        var line = text.split(separator: "\n").first.map(String.init) ?? text
+        if let dot = line.firstIndex(where: { ".!?".contains($0) }), line.distance(from: line.startIndex, to: dot) > 12 {
+            line = String(line[..<dot])
+        }
+        line = line.trimmingCharacters(in: .whitespaces)
+        if line.count > 60 { line = String(line.prefix(57)) + "…" }
+        return line.isEmpty ? "Conversation" : line
+    }
+
+    static func people(_ thread: TeamThread) -> String {
+        var names: [String] = []
+        for m in thread.exchanges.flatMap({ [$0.request] + ($0.reply.map { [$0] } ?? []) }) + thread.blocked {
+            for n in [m.fromName, m.toName] where !n.isEmpty && !names.contains(n) { names.append(n) }
+        }
+        return names.joined(separator: " and ")
+    }
+
+    static func status(_ thread: TeamThread) -> (String, Color) {
+        switch thread.status {
+        case .waiting: return ("Waiting for a reply", MeepleTheme.pastel)
+        case .done: return ("Replied", MeepleTheme.muted)
+        case .stopped: return ("Stopped", MeepleTheme.danger)
+        }
+    }
+}
+
+private struct ThreadRow: View {
     let thread: TeamThread
-    let highlighted: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(thread.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Spacer()
-                Text(statusLabel).font(.caption.bold()).foregroundStyle(statusColor)
+        let (label, color) = FeedText.status(thread)
+        let count = thread.exchanges.reduce(0) { $0 + ($1.reply == nil ? 1 : 2) }
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "bubble.left.and.bubble.right")
+                .font(.system(size: 15))
+                .foregroundStyle(MeepleTheme.muted)
+                .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(FeedText.summary(thread))
+                    .font(.system(size: 14, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(FeedText.people(thread))
+                    .font(.system(size: 12))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                    Text("\(label) · \(count) message\(count == 1 ? "" : "s") · \(thread.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(MeepleTheme.muted)
+                }
             }
-            Text(thread.startedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption).foregroundStyle(MeepleTheme.muted)
-            ForEach(thread.exchanges) { exchange in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(exchange.request.fromName) to \(exchange.request.toName) (hand-off \(exchange.request.hop))")
-                        .font(.caption.bold())
-                    Text(exchange.request.text).textSelection(.enabled)
-                    if let reply = exchange.reply {
-                        Text("Reply from \(reply.fromName)").font(.caption.bold()).padding(.top, 2)
-                        Text(reply.text).textSelection(.enabled).foregroundStyle(MeepleTheme.muted)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                .padding(.top, 6)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MeepleTheme.hairline))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct ConversationView: View {
+    let thread: TeamThread
+    let back: () -> Void
+
+    private var messages: [TeamMessage] {
+        (thread.exchanges.flatMap { [$0.request] + ($0.reply.map { [$0] } ?? []) } + thread.blocked)
+            .sorted { $0.date < $1.date }
+    }
+
+    var body: some View {
+        let starter = thread.exchanges.first?.request.fromBotID
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button(action: back) {
+                    Label("Team Feed", systemImage: "chevron.left")
+                }
+                .buttonStyle(MeepleQuietButtonStyle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(FeedText.summary(thread)).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    Text(FeedText.people(thread)).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .frame(height: 52)
+            Hairline()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, m in
+                        let sameAsPrev = index > 0 && messages[index - 1].fromBotID == m.fromBotID && m.kind != .blocked
+                        FeedBubble(message: m, fromStarter: m.fromBotID == starter, showName: !sameAsPrev)
+                            .padding(.top, index == 0 || sameAsPrev ? 0 : 10)
                     }
                 }
-                .padding(.leading, 6)
-            }
-            ForEach(thread.blocked) { note in
-                Label(note.text, systemImage: "exclamationmark.octagon")
-                    .font(.caption).foregroundStyle(MeepleTheme.danger)
+                .frame(maxWidth: ChatLayout.columnWidth)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(highlighted ? MeepleTheme.selection : MeepleTheme.field))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(highlighted ? MeepleTheme.pastel : MeepleTheme.hairline))
     }
+}
 
-    private var statusLabel: String {
-        switch thread.status {
-        case .waiting: return "Waiting"
-        case .done: return "Replied"
-        case .stopped: return "Stopped"
-        }
-    }
+private struct FeedBubble: View {
+    let message: TeamMessage
+    let fromStarter: Bool
+    let showName: Bool
 
-    private var statusColor: Color {
-        switch thread.status {
-        case .waiting: return MeepleTheme.pastel
-        case .done: return MeepleTheme.muted
-        case .stopped: return MeepleTheme.danger
+    var body: some View {
+        if message.kind == .blocked {
+            Label(message.text, systemImage: "exclamationmark.octagon")
+                .font(.system(size: 12))
+                .foregroundStyle(MeepleTheme.danger)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+        } else {
+            VStack(alignment: fromStarter ? .trailing : .leading, spacing: 3) {
+                if showName {
+                    Text(message.fromName)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(MeepleTheme.muted)
+                        .padding(.horizontal, 6)
+                }
+                HStack {
+                    if fromStarter { Spacer(minLength: 50) }
+                    Text(message.text)
+                        .font(.system(size: 14))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .foregroundStyle(fromStarter ? MeepleTheme.onAccent : MeepleTheme.text)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 18).fill(fromStarter ? MeepleTheme.accent : MeepleTheme.bubble))
+                        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(fromStarter ? Color.clear : MeepleTheme.hairline))
+                        .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: fromStarter ? .trailing : .leading)
+                    if !fromStarter { Spacer(minLength: 50) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: fromStarter ? .trailing : .leading)
         }
     }
 }
