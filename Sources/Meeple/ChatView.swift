@@ -106,7 +106,7 @@ struct ChatView: View {
         }
     }
 
-    /// Runs of two or more bot-to-bot messages in the same task become one "N messages with A and B" line.
+    /// A conversation with more than one exchange between two bots in the same task becomes one "N messages with A and B" line.
     static func collapseConversations(_ messages: [ChatMessage]) -> [ChatItem] {
         var items: [ChatItem] = []
         var run: [ChatMessage] = []
@@ -114,7 +114,9 @@ struct ChatView: View {
         var runOther: String?
 
         func flush() {
-            if run.count >= 2, let task = runTask, let other = runOther {
+            // A single hand-off and its reply stays as it is; only a real back-and-forth collapses.
+            let requests = run.filter { ($0.kind == .notice && $0.team != nil) || $0.isFromBot }.count
+            if requests >= 2, let task = runTask, let other = runOther {
                 items.append(.collapsed(CollapsedConversation(id: run[0].id, taskID: task, otherName: other,
                                                               count: run.count, date: run[0].date)))
             } else {
