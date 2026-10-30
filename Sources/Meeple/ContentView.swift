@@ -2,7 +2,7 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// "system", "light" or "dark" (Appearance button in the sidebar).
+/// "system", "light" or "dark" (Appearance in Settings).
 enum AppearanceChoice: String, CaseIterable {
     case system, light, dark
     var title: String { rawValue.capitalized }
@@ -24,7 +24,10 @@ struct ContentView: View {
                     .frame(width: 232)
                 Hairline(vertical: true)
                 Group {
-                    if let id = model.selectedBotID, let chat = model.chat(for: id) {
+                    if let request = ui.teamFeed {
+                        TeamFeedView(router: model.router, focus: request.focus)
+                            .id(request.id)
+                    } else if let id = model.selectedBotID, let chat = model.chat(for: id) {
                         ChatView(chat: chat)
                             .id(id)
                     } else {
@@ -48,10 +51,6 @@ struct ContentView: View {
             BotSettingsView(model: model, request: request,
                             onManageConnectors: { ui.connectorsOpen = true },
                             onDelete: { ui.confirmingDelete = $0 })
-        }
-        .sheet(item: $ui.teamFeed) { request in
-            TeamFeedView(router: model.router, focus: request.focus)
-                .environmentObject(model)
         }
         .sheet(isPresented: $ui.connectorsOpen) {
             ConnectorsView(manager: model.connectors)

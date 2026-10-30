@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var keyField = ""
     @State private var modelName = ""
     @State private var baseURL = ""
+    @AppStorage("meeple.appearance") private var appearance = AppearanceChoice.system.rawValue
     @State private var status: String?
     @State private var limits = TeamLimits()
     @EnvironmentObject var loginItem: LoginItemController
@@ -14,6 +15,12 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearanceChoice.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            }
             Section("API key") {
                 SecureField("API key", text: $keyField, prompt: Text(model.hasAPIKey ? "Saved in Keychain" : "Paste your key"))
                 HStack {

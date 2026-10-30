@@ -5,7 +5,6 @@ import MeepleUI
 /// Every bot-to-bot message, grouped by task: who asked whom for what, and the reply.
 struct TeamFeedView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject var router: TeamRouter
     let focus: UUID?
 
@@ -15,7 +14,6 @@ struct TeamFeedView: View {
             HStack {
                 Text("Team Feed").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(MeepleButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             }
             if threads.isEmpty {
                 Text("No messages between bots yet. Give a bot allowed teammates in its edit sheet.")
@@ -36,7 +34,7 @@ struct TeamFeedView: View {
             }
         }
         .padding(20)
-        .frame(width: 560, height: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(MeepleTheme.window)
         .foregroundStyle(MeepleTheme.text)
     }

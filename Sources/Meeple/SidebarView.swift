@@ -2,11 +2,10 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// 232pt sidebar: window buttons area, search, Bots list, New Bot, Appearance.
+/// 232pt sidebar: window buttons area, search, Bots list, Team Feed, New Bot.
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
-    @AppStorage("meeple.appearance") private var appearance = AppearanceChoice.system.rawValue
     @State private var query = ""
 
     private var visibleBots: [Bot] {
@@ -30,7 +29,7 @@ struct SidebarView: View {
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(visibleBots) { bot in
-                        BotRow(bot: bot, selected: bot.id == model.selectedBotID) { model.select(bot.id) }
+                        BotRow(bot: bot, selected: ui.teamFeed == nil && bot.id == model.selectedBotID) { ui.teamFeed = nil; model.select(bot.id) }
                             .contextMenu {
                                 Button("Rename…") {
                                     ui.renameText = bot.name
@@ -48,6 +47,19 @@ struct SidebarView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 6)
                     }
+                    Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "text.alignleft").font(.system(size: 13)).frame(width: 24)
+                            Text("Team Feed").foregroundStyle(MeepleTheme.text)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 36)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(ui.teamFeed != nil ? MeepleTheme.selection : Color.clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Every message between bots (⇧⌘T)")
                     Button { ui.editor = .create } label: {
                         HStack(spacing: 9) {
                             Image(systemName: "plus").font(.system(size: 13)).frame(width: 24)
@@ -65,8 +77,6 @@ struct SidebarView: View {
                 .padding(.horizontal, 10)
             }
             .scrollIndicators(.never)
-            Hairline()
-            footer
         }
         .background(MeepleTheme.sidebar)
     }
@@ -82,39 +92,6 @@ struct SidebarView: View {
         .padding(.horizontal, 8)
         .frame(height: 26)
         .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.selection))
-    }
-
-    private var footer: some View {
-        HStack(spacing: 2) {
-            Menu {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppearanceChoice.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                Label("Appearance", systemImage: "circle.lefthalf.filled")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(MeepleQuietButtonStyle())
-            .fixedSize()
-            Spacer()
-            Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: {
-                Image(systemName: "text.alignleft")
-            }
-            .buttonStyle(MeepleQuietButtonStyle())
-            .help("Team feed: every message between bots (⇧⌘T)")
-            Button {
-                if model.isPaused { model.resumeAll() } else { model.pauseAll() }
-            } label: {
-                Image(systemName: model.isPaused ? "play" : "pause")
-            }
-            .buttonStyle(MeepleQuietButtonStyle())
-            .help(model.isPaused ? "Resume all bots (⇧⌘P)" : "Pause All: stop every reply and block tools (⇧⌘P)")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
     }
 }
 

@@ -50,10 +50,6 @@ struct MeepleApp: App {
                     .keyboardShortcut("n", modifiers: .command)
             }
             CommandMenu("Bots") {
-                Button(model.isPaused ? "Resume All" : "Pause All") {
-                    if model.isPaused { model.resumeAll() } else { model.pauseAll() }
-                }
-                .keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("Edit Bot…") { ui.open(.botsMenuSettings(model.selectedBotID)) }
                     .keyboardShortcut(",", modifiers: [.command, .option])
                     .disabled(model.selectedBotID == nil)

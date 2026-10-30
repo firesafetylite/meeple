@@ -181,9 +181,6 @@ struct MenuBarMenu: View {
     var body: some View {
         Text(model.activity.summary)
         Divider()
-        Button(model.isPaused ? "Resume All" : "Pause All") {
-            if model.isPaused { model.resumeAll() } else { model.pauseAll() }
-        }
         Button("Open Meeple") { host.openMainWindow() }
         Divider()
         Button("Quit Meeple") { NSApp.terminate(nil) }
