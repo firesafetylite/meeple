@@ -76,7 +76,11 @@ public final class TeamRouter: ObservableObject {
         }
 
         if host.teamIsPaused { return block("Meeple is paused (Pause All).") }
-        guard sender.allowedTeammates.contains(receiver.id) else {
+        // A bot that was messaged in this task may always answer back to the bot that messaged it,
+        // so a conversation can go both ways even if only one of them is allowed to start one.
+        let isAnsweringBack = log.contains { $0.taskID == task.taskID && $0.kind == .request
+            && $0.fromBotID == receiver.id && $0.toBotID == sender.id }
+        guard sender.allowedTeammates.contains(receiver.id) || isAnsweringBack else {
             return block("\(receiver.name) isn't one of \(sender.name)'s allowed teammates.")
         }
         guard let receiverChat = host.teamChat(for: receiver.id) else { return block("\(receiver.name) isn't available.") }
@@ -163,7 +167,7 @@ public struct MessageBotTool: MeepleTool {
     public init() {}
     public let definition = ToolDefinition(
         name: MessageBotTool.name,
-        description: "Hand a task to one of your allowed teammate bots and get one reply back. Use only for work that fits their job.",
+        description: "Message one of your teammate bots and get their reply. It is a conversation: the reply may ask you a question or want more detail, and you can answer by calling this again with the same teammate until the work is done. Use only for work that fits their job.",
         parameters: .objectSchema(["to": "The teammate bot's name.",
                                    "message": "The task or question for the teammate, with any context it needs."],
                                   required: ["to", "message"]),
