@@ -26,6 +26,8 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
     /// Set by the menu bar label, which lives as long as the app.
     var openWindowAction: (() -> Void)?
     private var windowVisible = false
+    /// The ⌃⌥Space panel. Nil until init finishes.
+    private(set) var quickLauncher: QuickLauncherController?
     private var observers: [NSObjectProtocol] = []
 
     /// True when running as a real .app bundle (not `swift run`).
@@ -40,6 +42,10 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
         Self.shared = self
         // Routines tick in the background, window open or not.
         model.startRoutineTimer()
+        quickLauncher = QuickLauncherController(model: model) { [weak self] id in
+            self?.model.select(id)
+            self?.openMainWindow()
+        }
         if Self.isBundledApp {
             let notifier = LiveNotifier()
             notifier.model = model

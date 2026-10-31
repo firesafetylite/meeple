@@ -619,6 +619,14 @@ public final class AppModel: ObservableObject {
         settings = next
     }
 
+    /// Turns the global quick launcher hotkey on or off.
+    public func setQuickLauncherEnabled(_ on: Bool) throws {
+        var next = settings
+        next.quickLauncherEnabled = on
+        try storage.saveSettings(next)
+        settings = next
+    }
+
     /// Turns the command sandbox for bot shell commands on or off.
     public func setCommandSandbox(_ on: Bool) throws {
         var next = settings

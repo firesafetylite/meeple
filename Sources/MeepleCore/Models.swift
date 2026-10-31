@@ -438,11 +438,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// File tools may leave the workspace ("..", absolute paths). Off by default.
     public var allowOutsideWorkspace: Bool
     public var alwaysAllowAll: Bool
+    /// The global quick launcher hotkey (Control+Option+Space). On by default.
+    public var quickLauncherEnabled: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
                 limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
-                commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false) {
+                commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false,
+                quickLauncherEnabled: Bool = true) {
+        self.quickLauncherEnabled = quickLauncherEnabled
         self.allowOutsideWorkspace = allowOutsideWorkspace
         self.alwaysAllow = alwaysAllow
         self.alwaysAllowAll = alwaysAllowAll
@@ -469,6 +473,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow) ?? []
         alwaysAllowAll = try c.decodeIfPresent(Bool.self, forKey: .alwaysAllowAll) ?? false
         allowOutsideWorkspace = try c.decodeIfPresent(Bool.self, forKey: .allowOutsideWorkspace) ?? false
+        quickLauncherEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickLauncherEnabled) ?? true
     }
 }
 

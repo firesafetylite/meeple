@@ -132,6 +132,15 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section("Quick launcher") {
+                Toggle("Open the quick launcher with \(QuickLauncher.hotKeyText)", isOn: Binding(
+                    get: { model.settings.quickLauncherEnabled },
+                    set: { on in
+                        do { try model.setQuickLauncherEnabled(on) } catch { status = error.localizedDescription }
+                    }))
+                Text("Press \(QuickLauncher.hotKeyText) anywhere to pick a bot and send it a message. Meeple only listens for that one key combination, so no Accessibility permission is needed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("When the window is closed") {
                 Text("Closing the window keeps Meeple running in the menu bar, so replies and team tasks continue. Quit from the menu bar item or with ⌘Q.")
                     .font(.caption).foregroundStyle(.secondary)
