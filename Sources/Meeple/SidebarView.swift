@@ -188,12 +188,12 @@ struct GroupAvatarCluster: View {
     var body: some View {
         let shown = Array(members.prefix(4))
         let extra = members.count - 4
-        let size: CGFloat = shown.count <= 2 ? 24 : (shown.count == 3 ? 20 : 17)
+        let size: CGFloat = shown.count <= 2 ? 20 : (shown.count == 3 ? 17 : 16)
         let spots: [CGPoint] = {
             switch shown.count {
             case 0, 1: return [.zero]
-            case 2: return [CGPoint(x: -6, y: -6), CGPoint(x: 6, y: 6)]
-            case 3: return [CGPoint(x: 0, y: -8), CGPoint(x: -8, y: 7), CGPoint(x: 8, y: 7)]
+            case 2: return [CGPoint(x: -8, y: -5), CGPoint(x: 8, y: 5)]
+            case 3: return [CGPoint(x: 0, y: -9), CGPoint(x: -9, y: 8), CGPoint(x: 9, y: 8)]
             default: return [CGPoint(x: -9, y: -9), CGPoint(x: 9, y: -9), CGPoint(x: -9, y: 9), CGPoint(x: 9, y: 9)]
             }
         }()
@@ -207,7 +207,6 @@ struct GroupAvatarCluster: View {
                         BotAvatar(bot: bot, size: size, awake: nil)
                     }
                 }
-                .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 1.5))
                 .offset(x: spots[i].x, y: spots[i].y)
             }
         }

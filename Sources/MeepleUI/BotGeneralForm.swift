@@ -119,6 +119,7 @@ public struct TintPicker: View {
     @Binding var colorHex: String
     public init(colorHex: Binding<String>) { _colorHex = colorHex }
 
+    @StateObject private var panel = ColorPanelBridge()
     private var customSelected: Bool { BotPalette.isCustom(colorHex) }
 
     public var body: some View {
@@ -139,29 +140,62 @@ public struct TintPicker: View {
             }
             customSwatch
         }
+        .onDisappear { panel.close() }
     }
 
-    /// A color well drawn as a rainbow ring (or the chosen color); clicking opens the system color panel.
+    /// A rainbow swatch (or the chosen color); clicking opens the system color panel.
     private var customSwatch: some View {
         let picked = BotPalette.customHex(colorHex)
-        return ZStack {
+        return Button {
+            panel.open(current: Color(hex: BotPalette.tint(for: colorHex))) { color in
+                if let hex = color.hexString, let saved = BotPalette.custom(hex) { colorHex = saved }
+            }
+        } label: {
             Circle()
                 .fill(picked.map { AnyShapeStyle(Color(hex: $0)) }
                       ?? AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red], center: .center)))
                 .overlay(Circle().strokeBorder(MeepleTheme.hairline))
                 .frame(width: 18, height: 18)
-            ColorPicker("Custom color", selection: Binding(
-                get: { Color(hex: BotPalette.tint(for: colorHex)) },
-                set: { if let hex = $0.hexString, let saved = BotPalette.custom(hex) { colorHex = saved } }
-            ), supportsOpacity: false)
-                .labelsHidden()
-                .opacity(0.015)
-                .frame(width: 26, height: 26)
+                .padding(3.5)
+                .overlay(Circle().strokeBorder(customSelected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                .contentShape(Circle())
         }
-        .padding(3.5)
-        .overlay(Circle().strokeBorder(customSelected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+        .buttonStyle(.plain)
         .help("Custom color…")
         .accessibilityLabel("Custom color")
+    }
+}
+
+/// Opens the shared macOS color panel and reports each color the user picks while it is open.
+@MainActor
+final class ColorPanelBridge: NSObject, ObservableObject {
+    private var onChange: ((Color) -> Void)?
+
+    func open(current: Color, onChange: @escaping (Color) -> Void) {
+        self.onChange = onChange
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        panel.color = NSColor(current)
+        panel.setTarget(self)
+        panel.setAction(#selector(changed(_:)))
+        panel.level = .floating
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        guard onChange != nil else { return }
+        onChange = nil
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        panel.orderOut(nil)
+    }
+
+    @objc private func changed(_ sender: NSColorPanel) {
+        onChange?(Color(nsColor: sender.color))
     }
 }
 

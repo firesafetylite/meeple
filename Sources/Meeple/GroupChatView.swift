@@ -41,10 +41,9 @@ struct GroupChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            HStack(spacing: -10) {
+            HStack(spacing: 3) {
                 ForEach(chat.members.prefix(4)) { member in
-                    BotAvatar(bot: member, size: 28, awake: chat.typing.contains(member.id))
-                        .overlay(Circle().strokeBorder(MeepleTheme.window, lineWidth: 2))
+                    BotAvatar(bot: member, size: 26, awake: chat.typing.contains(member.id))
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
