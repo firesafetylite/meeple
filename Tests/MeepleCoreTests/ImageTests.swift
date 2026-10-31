@@ -228,6 +228,7 @@ final class ReplyAndReactionTests: XCTestCase {
         let mine = chat.messages.last { $0.role == .user }!
         XCTAssertEqual(mine.content, "and this?")
         XCTAssertEqual(mine.replyTo?.text, "ok")
+        XCTAssertEqual(mine.replyTo?.botID, bot.id)
         XCTAssertEqual(try app.storage.loadMessages(botID: bot.id).last { $0.role == .user }?.replyTo?.text, "ok")
     }
 
@@ -272,6 +273,7 @@ final class ReplyAndReactionTests: XCTestCase {
         chat.react(to: annMsg.id, with: "😂")
         XCTAssertEqual(app.storage.loadGroupMessages(g.id).first { $0.id == annMsg.id }?.reaction, "😂")
         XCTAssertEqual(app.storage.loadGroupMessages(g.id).last { $0.isUser }?.replyTo?.name, "Ann")
+        XCTAssertEqual(app.storage.loadGroupMessages(g.id).last { $0.isUser }?.replyTo?.botID, a.id)
     }
 
     func testOldMessagesWithoutTheseFieldsStillLoad() throws {

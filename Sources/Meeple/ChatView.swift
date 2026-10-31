@@ -19,7 +19,7 @@ struct ChatView: View {
             if model.isPaused { pausedBanner } else if chat.isPaused { botPausedBanner }
             messagesList
             MentionPicker(draft: $chat.draft, candidates: model.bots.filter { $0.id != chat.bot.id })
-            ReplyStrip(quote: chat.replyingTo) { chat.replyingTo = nil }
+            ReplyStrip(quote: chat.replyingTo, bot: chat.replyingTo?.botID == nil ? nil : chat.bot) { chat.replyingTo = nil }
             PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
             composer
         }
@@ -202,7 +202,7 @@ struct ChatView: View {
                                 } else if message.role == .tool {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
-                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder,
+                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder, quotedBot: chat.bot,
                                                   onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
                                                   onReply: message.isError ? nil : { chat.startReply(to: message) })
                                 }
@@ -286,6 +286,7 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: ChatMessage
     var imagesFolder: URL?
+    var quotedBot: Bot?
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
 
@@ -296,7 +297,7 @@ struct MessageBubble: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
                     if !message.content.isEmpty || (message.images ?? []).isEmpty {
-                        if let quote = message.replyTo { ReplyQuoteBlock(quote: quote) }
+                        if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quote.botID == nil ? nil : quotedBot) }
                         MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
                                      codeBackground: MeepleTheme.onAccent.opacity(0.12))
                         .padding(.horizontal, 13)

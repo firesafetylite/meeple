@@ -192,7 +192,8 @@ public final class GroupChatViewModel: ObservableObject {
 
     /// Starts a reply to `message`; the quote shows above the box and goes with the next message.
     public func startReply(to message: GroupMessage) {
-        replyingTo = ReplyQuote.make(name: message.senderName, text: message.text, hasPictures: !(message.images ?? []).isEmpty)
+        replyingTo = ReplyQuote.make(name: message.senderName, text: message.text, hasPictures: !(message.images ?? []).isEmpty,
+                                   botID: message.senderBotID)
     }
 
     /// Sets (or, if it is the same emoji, clears) the user's reaction to a message.

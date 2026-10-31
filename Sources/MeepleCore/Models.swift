@@ -219,16 +219,19 @@ public struct ApprovalInfo: Codable, Equatable, Sendable {
 public struct ReplyQuote: Codable, Equatable, Sendable {
     public var name: String
     public var text: String
+    /// The bot who said it (nil when it was the user), so the quote can show that bot's face and color.
+    public var botID: UUID?
 
     public static let maxLength = 140
 
-    public init(name: String, text: String) {
+    public init(name: String, text: String, botID: UUID? = nil) {
         self.name = name
         self.text = text
+        self.botID = botID
     }
 
     /// A one-line excerpt of `text`, cut with an ellipsis if long. Nil when the message has no words to quote.
-    public static func make(name: String, text: String, hasPictures: Bool = false) -> ReplyQuote? {
+    public static func make(name: String, text: String, hasPictures: Bool = false, botID: UUID? = nil) -> ReplyQuote? {
         var plain = text
         for mark in ["**", "__", "`", "##", "# "] { plain = plain.replacingOccurrences(of: mark, with: "") }
         let flat = plain.split(whereSeparator: \.isNewline).joined(separator: " ")
@@ -236,7 +239,7 @@ public struct ReplyQuote: Codable, Equatable, Sendable {
         let body = flat.isEmpty ? (hasPictures ? "Picture" : "") : flat
         guard !body.isEmpty else { return nil }
         let cut = body.count > maxLength ? String(body.prefix(maxLength)).trimmingCharacters(in: .whitespaces) + "…" : body
-        return ReplyQuote(name: name, text: cut)
+        return ReplyQuote(name: name, text: cut, botID: botID)
     }
 
     /// What the model sees in front of a reply, so it knows which message was meant.

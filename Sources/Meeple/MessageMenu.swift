@@ -151,33 +151,52 @@ struct ReactionBadge: View {
     }
 }
 
-/// The message being answered: a small faded outlined bubble above the reply, like Messages.
+/// The message being answered: a small faded outlined bubble above the reply, led by the bot's face and name in its color.
 struct ReplyQuoteBlock: View {
     let quote: ReplyQuote
+    var bot: Bot?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(quote.name).font(.system(size: 11, weight: .semibold))
-            Text(quote.text).font(.system(size: 12)).lineLimit(2)
+        VStack(alignment: .leading, spacing: 3) {
+            ReplyWho(quote: quote, bot: bot, size: 16, font: 12)
+            Text(quote.text).font(.system(size: 12)).lineLimit(2).foregroundStyle(MeepleTheme.muted)
         }
-        .foregroundStyle(MeepleTheme.muted)
         .padding(.horizontal, 11)
-        .padding(.vertical, 6)
+        .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 13).strokeBorder(MeepleTheme.hairline))
         .padding(.bottom, 1)
+    }
+}
+
+/// A bot's face and name in its own color; "You" is plain text.
+struct ReplyWho: View {
+    let quote: ReplyQuote
+    var bot: Bot?
+    var size: CGFloat
+    var font: CGFloat
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let bot { BotAvatar(bot: bot, size: size, awake: nil) }
+            Text(quote.name)
+                .font(.system(size: font, weight: .semibold))
+                .foregroundStyle(bot.map { Color(hex: BotPalette.tint(for: $0.colorHex)) } ?? MeepleTheme.muted)
+                .lineLimit(1)
+        }
     }
 }
 
 /// A quiet one-line "Replying to …" just above the message box, with a small button to drop it.
 struct ReplyStrip: View {
     let quote: ReplyQuote?
+    var bot: Bot?
     let cancel: () -> Void
 
     var body: some View {
         if let quote {
             HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 1).fill(MeepleTheme.pastel).frame(width: 2, height: 14)
-                Text(quote.name).font(.system(size: 12, weight: .medium)).foregroundStyle(MeepleTheme.text).lineLimit(1)
+                Image(systemName: "arrowshape.turn.up.left").font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                ReplyWho(quote: quote, bot: bot, size: 16, font: 12)
                 Text(quote.text).font(.system(size: 12)).foregroundStyle(MeepleTheme.muted).lineLimit(1)
                 Spacer(minLength: 8)
                 Button(action: cancel) {

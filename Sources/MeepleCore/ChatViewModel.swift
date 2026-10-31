@@ -166,7 +166,8 @@ public final class ChatViewModel: ObservableObject {
     /// Starts a reply to `message`; the quote shows above the box and goes with the next message.
     public func startReply(to message: ChatMessage) {
         let name = message.role == .user ? "You" : bot.name
-        replyingTo = ReplyQuote.make(name: name, text: message.content, hasPictures: !(message.images ?? []).isEmpty)
+        replyingTo = ReplyQuote.make(name: name, text: message.content, hasPictures: !(message.images ?? []).isEmpty,
+                                   botID: message.role == .user ? nil : bot.id)
     }
 
     /// Sets (or, if it is the same emoji, clears) the user's reaction to a message.
