@@ -41,7 +41,7 @@ struct BotEditorSheet: View {
     }
 
     private func load() {
-        colorHex = BotPalette.colors[model.bots.count % BotPalette.colors.count]
+        colorHex = BotPalette.suggested(avoiding: model.bots.map(\.colorHex))
         icon = MeepleIcon.suggested(index: model.bots.count).string
     }
 

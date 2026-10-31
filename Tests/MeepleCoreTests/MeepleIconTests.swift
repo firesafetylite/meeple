@@ -47,4 +47,39 @@ final class MeepleIconTests: XCTestCase {
         XCTAssertEqual(MemoryBrowser.visible(notes, query: "cafe HOURS").count, 1)
         XCTAssertEqual(MemoryBrowser.visible(notes, query: "").first?.id, notes.last?.id)
     }
+
+    func testCustomColorsAreKeptExactly() {
+        XCTAssertEqual(BotPalette.custom("#12ab9f"), "custom:#12AB9F")
+        XCTAssertEqual(BotPalette.custom("12AB9F"), "custom:#12AB9F")
+        XCTAssertEqual(BotPalette.custom("custom:#12ab9f"), "custom:#12AB9F")
+        XCTAssertNil(BotPalette.custom("blue"))
+        XCTAssertNil(BotPalette.custom("#12345"))
+        // A custom pure blue stays blue; a bare blue still maps to the nearest preset as before.
+        XCTAssertEqual(BotPalette.tint(for: "custom:#4F7CFF"), "#4F7CFF")
+        XCTAssertEqual(BotPalette.tint(for: "#4F7CFF"), "#9CC8F0")
+        XCTAssertEqual(BotPalette.tint(for: "custom:#7A7A7A"), "#7A7A7A")   // grays are allowed too
+        XCTAssertEqual(BotPalette.tint(for: "custom:nonsense"), BotPalette.offWhite)
+        XCTAssertTrue(BotPalette.isCustom("custom:#4F7CFF"))
+        XCTAssertFalse(BotPalette.isCustom("#4F7CFF"))
+    }
+
+    func testDarkColorsAreDetectedSoFacesStayVisible() {
+        XCTAssertTrue(BotPalette.isDark("custom:#101820"))
+        XCTAssertTrue(BotPalette.isDark("custom:#2A1B5C"))
+        XCTAssertFalse(BotPalette.isDark("custom:#F4A9C8"))
+        for hex in BotPalette.colors.dropFirst() { XCTAssertFalse(BotPalette.isDark(hex), hex) }
+    }
+
+    func testNewBotsGetDifferentColors() {
+        XCTAssertEqual(BotPalette.colors.count, BotPalette.names.count)
+        XCTAssertEqual(Set(BotPalette.colors).count, BotPalette.colors.count)
+        var used: [String] = []
+        for _ in 0..<BotPalette.colors.count { used.append(BotPalette.suggested(avoiding: used)) }
+        XCTAssertEqual(Set(used).count, BotPalette.colors.count)
+        // Skips a color already worn, even an older saved one or a custom copy of a preset.
+        XCTAssertEqual(BotPalette.suggested(avoiding: [BotPalette.offWhite, "#CFC7EE"]), BotPalette.colors[2])
+        XCTAssertEqual(BotPalette.suggested(avoiding: ["custom:#E9E6DF"]), BotPalette.colors[1])
+        // All taken: starts over.
+        XCTAssertEqual(BotPalette.suggested(avoiding: used + ["x"]), BotPalette.colors[(used.count + 1) % used.count])
+    }
 }

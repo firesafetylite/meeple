@@ -47,15 +47,60 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
 public enum BotPalette {
     /// Off white (the app accent, flips to warm dark gray in light mode) plus four pastels.
     public static let offWhite = "#E9E6DF"
-    public static let colors: [String] = [offWhite, "#B9A6F5", "#9FD6B3", "#F7BE9A", "#9CC8F0"]
+    public static let colors: [String] = [offWhite, "#B9A6F5", "#A8B4F7", "#9CC8F0", "#8FDDC8", "#9FD6B3", "#CFE48A",
+                                          "#F2DC8A", "#F7BE9A", "#F5A09A", "#F4A9C8", "#DDA4EE"]
+    public static let names = ["Off White", "Lavender", "Periwinkle", "Sky", "Mint", "Sage", "Lime",
+                               "Lemon", "Peach", "Coral", "Rose", "Orchid"]
     /// The softer pastels bots were saved with before the palette got more vibrant; they show as the new tints.
     static let previousPastels: [String: String] = ["CFC7EE": "#B9A6F5", "C3DCCB": "#9FD6B3", "EFD2BD": "#F7BE9A", "C4D8EC": "#9CC8F0"]
-    public static let names = ["Off White", "Lavender", "Sage", "Peach", "Sky"]
     public static let defaultHex = offWhite
 
-    /// Which of the five tints a saved color shows as. Colors from the old palette map by hue;
+    /// A color the user picked themselves is saved as "custom:#RRGGBB", so it can never be mistaken for one of
+    /// the older palette colors that get mapped to the nearest tint.
+    public static let customPrefix = "custom:"
+
+    /// The saved form of a picked color, or nil if `hex` isn't a six-digit color.
+    public static func custom(_ hex: String) -> String? {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if s.hasPrefix(customPrefix.uppercased()) { s.removeFirst(customPrefix.count) }
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, UInt32(s, radix: 16) != nil else { return nil }
+        return customPrefix + "#" + s
+    }
+
+    /// "#RRGGBB" for a saved custom color; nil for anything else.
+    public static func customHex(_ saved: String) -> String? {
+        guard saved.lowercased().hasPrefix(customPrefix) else { return nil }
+        return custom(saved).map { String($0.dropFirst(customPrefix.count)) }
+    }
+
+    public static func isCustom(_ saved: String) -> Bool { customHex(saved) != nil }
+
+    /// True when a face drawn in dark ink wouldn't show on this color.
+    public static func isDark(_ hex: String) -> Bool {
+        var s = tint(for: hex).uppercased()
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return false }
+        func lin(_ c: UInt32) -> Double {
+            let x = Double(c) / 255
+            return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        let l = 0.2126 * lin((v >> 16) & 0xFF) + 0.7152 * lin((v >> 8) & 0xFF) + 0.0722 * lin(v & 0xFF)
+        return l < 0.18
+    }
+
+    /// The first preset not already worn by one of `used`, so new bots get different colors; once every
+    /// preset is taken it starts over.
+    public static func suggested(avoiding used: [String]) -> String {
+        let taken = Set(used.map { tint(for: $0).uppercased() })
+        if let free = colors.first(where: { !taken.contains($0.uppercased()) }) { return free }
+        return colors[used.count % colors.count]
+    }
+
+    /// Which of the preset tints a saved color shows as. Colors from the old palette map by hue;
     /// grays map to off white. The saved value itself is never rewritten here.
     public static func tint(for hex: String) -> String {
+        if let custom = customHex(hex) { return custom }
         var s = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if s.hasPrefix("#") { s.removeFirst() }
         if let exact = colors.first(where: { $0.dropFirst() == s }) { return exact }
@@ -70,11 +115,11 @@ public enum BotPalette {
         else { h = 60 * ((r - g) / d + 4) }
         if h < 0 { h += 360 }
         switch h {
-        case ..<65: return colors[3]       // reds, oranges, yellows -> peach
-        case ..<170: return colors[2]      // greens -> sage
-        case ..<245: return colors[4]      // cyans, blues -> sky
-        case ..<335: return colors[1]      // purples, pinks -> lavender
-        default: return colors[3]
+        case ..<65: return "#F7BE9A"       // reds, oranges, yellows -> peach
+        case ..<170: return "#9FD6B3"      // greens -> sage
+        case ..<245: return "#9CC8F0"      // cyans, blues -> sky
+        case ..<335: return "#B9A6F5"      // purples, pinks -> lavender
+        default: return "#F7BE9A"
         }
     }
 }

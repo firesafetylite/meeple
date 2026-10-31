@@ -20,7 +20,7 @@ struct TeamActivityPanel: View {
                     .help("Team feed: every message between bots (⇧⌘T)")
                 Button { hidden = true } label: { Image(systemName: "sidebar.right") }
                     .buttonStyle(MeepleQuietButtonStyle())
-                    .help("Hide Team Activity (⌥⌘T, or the button at the top right of a chat, shows it again)")
+                    .help("Hide Team Activity (⌥⌘T, or the button at the top right of a chat, brings it back)")
             }
             .padding(.horizontal, 16)
             .frame(height: 52)

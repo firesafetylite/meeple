@@ -37,7 +37,8 @@ public struct BotAvatar: View {
 
     public static func fill(for hex: String) -> (Color, Color) {
         let tint = BotPalette.tint(for: hex)
-        return tint == BotPalette.offWhite ? (MeepleTheme.accent, MeepleTheme.onAccent) : (Color(hex: tint), MeepleTheme.face)
+        if tint == BotPalette.offWhite { return (MeepleTheme.accent, MeepleTheme.onAccent) }
+        return (Color(hex: tint), BotPalette.isDark(tint) ? MeepleTheme.lightFace : MeepleTheme.face)
     }
 
     /// How long falling asleep or waking up takes.

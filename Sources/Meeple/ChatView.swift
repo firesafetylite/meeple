@@ -52,9 +52,12 @@ struct ChatView: View {
             }
             .buttonStyle(MeepleQuietButtonStyle())
             .help("Edit \(chat.bot.name): name, look, connectors, memory")
-            Button { teamPanelHidden.toggle() } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(MeepleQuietButtonStyle())
-                .help(teamPanelHidden ? "Show Team Activity (⌥⌘T)" : "Hide Team Activity (⌥⌘T)")
+            // The panel has its own hide button; this one only appears to bring the panel back.
+            if teamPanelHidden {
+                Button { teamPanelHidden = false } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(MeepleQuietButtonStyle())
+                    .help("Show Team Activity (⌥⌘T)")
+            }
         }
         .padding(.horizontal, 18)
         .frame(height: 52)

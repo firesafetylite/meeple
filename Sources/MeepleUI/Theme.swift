@@ -30,6 +30,8 @@ public enum MeepleTheme {
     public static let danger = Color(red: 0xd9 / 255, green: 0x77 / 255, blue: 0x6f / 255)
     /// Face color on a pastel blob.
     public static let face = Color(red: 0x1c / 255, green: 0x1b / 255, blue: 0x19 / 255)
+    /// Face color on a dark custom color.
+    public static let lightFace = Color(red: 0xf3 / 255, green: 0xf1 / 255, blue: 0xec / 255)
 }
 
 /// A 1pt line in the hairline color.

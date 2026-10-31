@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import MeepleCore
 
 /// A rounded group of rows with hairlines between them (mockup `.grp`).
@@ -113,27 +114,63 @@ public struct MeepleIconPicker: View {
     }
 }
 
-/// The five tint swatches.
+/// Preset swatches plus a rainbow swatch that opens the macOS color picker for any color.
 public struct TintPicker: View {
     @Binding var colorHex: String
     public init(colorHex: Binding<String>) { _colorHex = colorHex }
+
+    private var customSelected: Bool { BotPalette.isCustom(colorHex) }
+
     public var body: some View {
         let current = BotPalette.tint(for: colorHex)
-        HStack(spacing: 7) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 29), spacing: 4)], alignment: .leading, spacing: 4) {
             ForEach(Array(BotPalette.colors.enumerated()), id: \.offset) { i, hex in
                 Button { colorHex = hex } label: {
                     Circle().fill(Color(hex: hex))
                         .overlay(Circle().strokeBorder(MeepleTheme.hairline))
                         .frame(width: 18, height: 18)
                         .padding(3.5)
-                        .overlay(Circle().strokeBorder(hex == current ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                        .overlay(Circle().strokeBorder(!customSelected && hex == current ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(BotPalette.names[i])
                 .accessibilityLabel(BotPalette.names[i])
             }
+            customSwatch
         }
+    }
+
+    /// A color well drawn as a rainbow ring (or the chosen color); clicking opens the system color panel.
+    private var customSwatch: some View {
+        let picked = BotPalette.customHex(colorHex)
+        return ZStack {
+            Circle()
+                .fill(picked.map { AnyShapeStyle(Color(hex: $0)) }
+                      ?? AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red], center: .center)))
+                .overlay(Circle().strokeBorder(MeepleTheme.hairline))
+                .frame(width: 18, height: 18)
+            ColorPicker("Custom color", selection: Binding(
+                get: { Color(hex: BotPalette.tint(for: colorHex)) },
+                set: { if let hex = $0.hexString, let saved = BotPalette.custom(hex) { colorHex = saved } }
+            ), supportsOpacity: false)
+                .labelsHidden()
+                .opacity(0.015)
+                .frame(width: 26, height: 26)
+        }
+        .padding(3.5)
+        .overlay(Circle().strokeBorder(customSelected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+        .help("Custom color…")
+        .accessibilityLabel("Custom color")
+    }
+}
+
+extension Color {
+    /// "#RRGGBB" in sRGB, or nil if the color can't be converted.
+    var hexString: String? {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return nil }
+        func b(_ x: CGFloat) -> Int { max(0, min(255, Int((x * 255).rounded()))) }
+        return String(format: "#%02X%02X%02X", b(c.redComponent), b(c.greenComponent), b(c.blueComponent))
     }
 }
 
