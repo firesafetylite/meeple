@@ -369,7 +369,7 @@ public struct MemoryNote: Codable, Identifiable, Equatable, Sendable {
     public var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
 }
 
-/// App-wide settings, stored as `settings.json`. The API key is NOT here; it lives in the Keychain.
+/// App-wide settings, stored as `settings.json`. The API key is NOT here; it lives in secrets.json.
 /// How hard a reasoning-capable model should think. Auto picks per request.
 public enum ThinkingLevel: String, Codable, CaseIterable, Sendable {
     case auto, off, low, medium, high

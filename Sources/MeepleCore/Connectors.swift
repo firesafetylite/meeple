@@ -2,7 +2,7 @@ import Foundation
 import Combine
 
 /// One MCP connector. Saved in `<root>/connectors.json`. The bearer token is NOT in here:
-/// it lives only in the Keychain under `ConnectorManager.tokenAccount(for:)`.
+/// it lives only in the secret store (secrets.json) under `ConnectorManager.tokenAccount(for:)`.
 public struct Connector: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var name: String
@@ -144,7 +144,7 @@ public enum ToolWireName {
     }
 }
 
-/// Owns connectors: settings in connectors.json, tokens in the Keychain, MCP calls with a timeout.
+/// Owns connectors: settings in connectors.json, tokens in the secret store, MCP calls with a timeout.
 @MainActor
 public final class ConnectorManager: ObservableObject {
     public static let gitHubPresetURL = "https://api.githubcopilot.com/mcp/"
@@ -214,7 +214,7 @@ public final class ConnectorManager: ObservableObject {
         try save()
     }
 
-    /// Removes the connector and only its own Keychain item.
+    /// Removes the connector and only its own saved token.
     public func remove(_ id: UUID) throws {
         guard let i = connectors.firstIndex(where: { $0.id == id }) else { throw ConnectorError.notFound }
         try secrets.delete(Self.tokenAccount(for: id))
@@ -237,7 +237,7 @@ public final class ConnectorManager: ObservableObject {
         try save()
     }
 
-    /// Saves the token to the Keychain only (empty removes it).
+    /// Saves the token to the secret store only (empty removes it).
     public func setToken(_ token: String, for id: UUID) throws { try setToken(token, for: id, saveList: true) }
 
     private func setToken(_ token: String, for id: UUID, saveList: Bool) throws {

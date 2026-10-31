@@ -16,7 +16,8 @@ public enum SecretStoreError: LocalizedError {
     }
 }
 
-/// Where secrets (API keys) live. The real app uses the macOS Keychain only.
+/// Where secrets (API key, connector tokens) live. The app uses `FileSecretStore` (secrets.json);
+/// `KeychainSecretStore` is kept only to copy over a key saved by an older version.
 public protocol SecretStore: AnyObject, Sendable {
     func read(_ account: String) throws -> String?
     func write(_ value: String, account: String) throws

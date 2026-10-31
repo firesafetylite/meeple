@@ -147,7 +147,7 @@ struct SettingsView: View {
                 Toggle("Notify me when a bot finishes or needs approval", isOn: Binding(
                     get: { model.settings.notificationsEnabled },
                     set: { on in Task { notificationProblem = await model.setNotificationsEnabled(on) } }))
-                Text(notificationProblem ?? "Only while Meeple isn't in front. Notifications never include message text, and approvals are answered only on the card in Meeple.")
+                Text(notificationProblem ?? "Only while Meeple isn't in front. Notifications never include message text. An approval notification has Approve and Deny buttons for that one card.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Launch at login", isOn: Binding(
                     get: { loginItem.isOn },

@@ -70,7 +70,7 @@ public final class AppModel: ObservableObject {
     public let router: TeamRouter
     /// Today's model requests and estimated tokens, shared by every chat and the router.
     public let usage: UsageMeter
-    /// MCP connectors (settings in connectors.json, tokens in the Keychain).
+    /// MCP connectors (settings in connectors.json, tokens in the private secrets file).
     public let connectors: ConnectorManager
     /// Tool runs, approval answers and bot-to-bot messages (activity.jsonl, capped).
     public let activityLog: ActivityLog

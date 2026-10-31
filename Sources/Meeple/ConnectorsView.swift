@@ -2,7 +2,7 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// Settings section for MCP connectors: add by URL (+ optional token kept only in Keychain),
+/// Settings section for MCP connectors: add by URL (+ optional token kept only in the private secrets file),
 /// turn on/off, refresh the tool list, or remove. Connectors apply to every bot.
 struct ConnectorsSection: View {
     @EnvironmentObject var model: AppModel
@@ -72,7 +72,7 @@ private struct ConnectorRow: View {
                     Text("Token").font(.system(size: 12, weight: .semibold))
                     HStack {
                         SecureField("Token", text: $newToken,
-                                    prompt: Text(manager.hasToken(connector.id) ? "Saved in Keychain" : "Optional bearer token"))
+                                    prompt: Text(manager.hasToken(connector.id) ? "Token saved" : "Optional bearer token"))
                             .textFieldStyle(.plain)
                         Button("Save") { run { try manager.setToken(newToken, for: connector.id); newToken = "" } }
                             .buttonStyle(MeepleButtonStyle())
@@ -118,7 +118,7 @@ struct AddConnectorSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if github {
-                        Text("Paste a GitHub personal access token. It's stored only in your Keychain. A fine-grained token with read-only access is safest.")
+                        Text("Paste a GitHub personal access token. It's stored only in Meeple's private secrets file. A fine-grained token with read-only access is safest.")
                             .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
                     }
                     FormGroup {
