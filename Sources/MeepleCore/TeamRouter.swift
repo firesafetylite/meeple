@@ -28,6 +28,8 @@ public final class TeamRouter: ObservableObject {
     private let storage: MeepleStorage
     /// Bots in each task currently waiting on a reply (re-entering them would deadlock).
     private var waiting: [UUID: Set<UUID>] = [:]
+    /// Bots the user named with @ in a task's first message: the sender may message them in that task.
+    private var userApproved: [UUID: Set<UUID>] = [:]
     /// A message a bot sent to the bot that is waiting on it. It becomes that bot's reply, so the
     /// waiting bot gets it as the result of its own message_bot call and can answer in a new one.
     private var sentBack: [UUID: [UUID: String]] = [:]
@@ -40,6 +42,18 @@ public final class TeamRouter: ObservableObject {
     }
 
     public var threads: [TeamThread] { TeamFeed.threads(log) }
+
+    /// Bots (other than `senderID`) the user named with @Name in `text`.
+    public func bots(mentionedIn text: String, by senderID: UUID) -> [Bot] {
+        guard let host else { return [] }
+        return Mentions.mentioned(in: text, among: host.teamBots, excluding: senderID)
+    }
+
+    /// The user named these bots in a message that starts `task`, which lets the bot reach them in it.
+    public func userMentioned(_ ids: [UUID], task: UUID) {
+        guard !ids.isEmpty else { return }
+        userApproved[task, default: []].formUnion(ids)
+    }
 
     public func teammateNames(for botID: UUID) -> [String] {
         guard let host, let bot = host.teamBots.first(where: { $0.id == botID }) else { return [] }
@@ -83,7 +97,8 @@ public final class TeamRouter: ObservableObject {
         // so a conversation can go both ways even if only one of them is allowed to start one.
         let isAnsweringBack = log.contains { $0.taskID == task.taskID && $0.kind == .request
             && $0.fromBotID == receiver.id && $0.toBotID == sender.id }
-        guard sender.allowedTeammates.contains(receiver.id) || isAnsweringBack else {
+        let userNamedThem = userApproved[task.taskID]?.contains(receiver.id) == true
+        guard sender.allowedTeammates.contains(receiver.id) || isAnsweringBack || userNamedThem else {
             return block("\(receiver.name) isn't one of \(sender.name)'s allowed teammates.")
         }
         guard let receiverChat = host.teamChat(for: receiver.id) else { return block("\(receiver.name) isn't available.") }

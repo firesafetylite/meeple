@@ -18,9 +18,16 @@ struct ChatView: View {
             }
             if model.isPaused { pausedBanner } else if chat.isPaused { botPausedBanner }
             messagesList
+            MentionPicker(draft: $chat.draft, candidates: model.bots.filter { $0.id != chat.bot.id })
+            PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
             composer
         }
         .background(MeepleTheme.window)
+        .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
+            PictureInput.load(from: providers) { data in
+                if let problem = chat.attachImage(data: data) { model.errorMessage = problem }
+            }
+        }
     }
 
     private var header: some View {
@@ -191,7 +198,7 @@ struct ChatView: View {
                                 } else if message.role == .tool {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
-                                    MessageBubble(message: message)
+                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder)
                                 }
                             }
                             .padding(.top, index == 0 ? 0 : (prev == nil || prevIsUser == isUser ? 0 : 10))
@@ -218,8 +225,17 @@ struct ChatView: View {
     }
 
     private var composer: some View {
-        let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.pendingImages.isEmpty
         return HStack(alignment: .bottom, spacing: 8) {
+            AttachMenu { data in
+                if let problem = chat.attachImage(data: data) { model.errorMessage = problem }
+            }
+            Button { chat.draft += (chat.draft.isEmpty || chat.draft.hasSuffix(" ")) ? "@" : " @" } label: {
+                Image(systemName: "at").font(.system(size: 13, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                    .frame(width: 22, height: 26)
+            }
+            .buttonStyle(.plain)
+            .help("Mention another bot so \(chat.bot.name) can bring them in")
             TextField("Message \(chat.bot.name)", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
@@ -263,17 +279,23 @@ struct ChatView: View {
 /// User messages are accent bubbles on the right; bot replies are bubbles on the left.
 struct MessageBubble: View {
     let message: ChatMessage
+    var imagesFolder: URL?
 
     var body: some View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 50)
-                MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
-                             codeBackground: MeepleTheme.onAccent.opacity(0.12))
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
-                    .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
+                    if !message.content.isEmpty || (message.images ?? []).isEmpty {
+                        MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
+                                     codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                    }
+                }
+                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else {
             HStack {

@@ -185,14 +185,18 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public var approval: ApprovalInfo?
     /// For messages that came from another bot (role `.user`) and for hand-off notices.
     public var team: TeamInfo?
+    /// Pictures the user attached (files next to the chat; see `ImageStore`).
+    public var images: [ImageAttachment]?
 
     /// True for a message another bot sent through the router (never from the user).
     public var isFromBot: Bool { role == .user && team != nil && kind == .text }
 
     public init(id: UUID = UUID(), role: ChatRole, content: String, date: Date = Date(), isError: Bool = false,
                 kind: MessageKind = .text, toolCalls: [ToolCall]? = nil, toolCallID: String? = nil,
-                toolName: String? = nil, approval: ApprovalInfo? = nil, team: TeamInfo? = nil) {
+                toolName: String? = nil, approval: ApprovalInfo? = nil, team: TeamInfo? = nil,
+                images: [ImageAttachment]? = nil) {
         self.team = team
+        self.images = images
         self.id = id
         self.role = role
         self.content = content
@@ -218,6 +222,7 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
         toolName = try c.decodeIfPresent(String.self, forKey: .toolName)
         approval = try c.decodeIfPresent(ApprovalInfo.self, forKey: .approval)
         team = try c.decodeIfPresent(TeamInfo.self, forKey: .team)
+        images = try c.decodeIfPresent([ImageAttachment].self, forKey: .images)
     }
 }
 

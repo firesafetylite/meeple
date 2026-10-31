@@ -67,6 +67,15 @@ public struct OpenAICompatibleProvider: ChatProvider {
 
     public static func wireMessage(_ m: ChatMessage) -> JSONValue {
         var o: [String: JSONValue] = ["role": .string(m.role.rawValue), "content": .string(m.content)]
+        if m.role == .user, let images = m.images?.filter({ $0.data != nil }), !images.isEmpty {
+            var parts: [JSONValue] = []
+            if !m.content.isEmpty { parts.append(["type": "text", "text": .string(m.content)]) }
+            for image in images {
+                let url = "data:\(image.mimeType);base64,\(image.data!.base64EncodedString())"
+                parts.append(["type": "image_url", "image_url": ["url": .string(url)]])
+            }
+            o["content"] = .array(parts)
+        }
         if let calls = m.toolCalls, !calls.isEmpty {
             o["tool_calls"] = .array(calls.map { call in
                 ["id": .string(call.id), "type": "function",

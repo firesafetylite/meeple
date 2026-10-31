@@ -20,6 +20,11 @@ public final class ChatViewModel: ObservableObject {
     @Published public private(set) var pauseReason: String?
     /// The bot-to-bot task this chat is working on right now, if any.
     public private(set) var currentTask: TaskContext?
+    /// Bots the user named with @ in their latest message (their permission for this request only).
+    public private(set) var currentMentions: [Bot] = []
+    /// Pictures attached to the message being written (sent with the next message).
+    @Published public private(set) var pendingImages: [ImageAttachment] = []
+    public var imagesFolder: URL { storage.imagesFolder(botID: bot.id) }
     /// Routes `message_bot`. Without a router (or with no allowed teammates) the tool is not offered.
     public weak var router: TeamRouter?
     /// Daily budget, checked before every model request.
@@ -71,13 +76,22 @@ public final class ChatViewModel: ObservableObject {
     public func updateBot(_ bot: Bot) { self.bot = bot }
 
     public var systemPrompt: String {
-        SystemPromptBuilder.build(for: bot, memory: memory.notes, toolNames: offeredTools.map(\.name),
-                                  teammates: router?.teammateNames(for: bot.id) ?? [])
+        var teammates = router?.teammateNames(for: bot.id) ?? []
+        for m in currentMentions where !teammates.contains(m.name) { teammates.append(m.name) }
+        var prompt = SystemPromptBuilder.build(for: bot, memory: memory.notes, toolNames: offeredTools.map(\.name),
+                                               teammates: teammates)
+        if !currentMentions.isEmpty {
+            let who = currentMentions.map { m in
+                m.job.isEmpty ? "\(m.name)" : "\(m.name) (job: \(m.job))"
+            }.joined(separator: "; ")
+            prompt += "\n\nThe user's latest message names other bots with @: \(who). That is a reference to them, and the user's permission for this request only to bring them in with the message_bot tool (use their exact name). Ask them when the request needs their input or work, then tell the user what they said. If the user only mentions them in passing, you don't have to message them."
+        }
+        return prompt
     }
 
     /// Tools sent to the model. `message_bot` only when a router exists and the bot has teammates.
     public var offeredTools: [ToolDefinition] {
-        let canMessage = router != nil && !bot.allowedTeammates.isEmpty
+        let canMessage = router != nil && (!bot.allowedTeammates.isEmpty || !currentMentions.isEmpty)
         let builtIn = tools.definitions.filter { $0.name != MessageBotTool.name || canMessage }
         let names = Set(builtIn.map(\.name))
         return builtIn + (connectorTools?() ?? []).map(\.definition).filter { !names.contains($0.name) }
@@ -126,7 +140,7 @@ public final class ChatViewModel: ObservableObject {
             case .system:
                 continue
             case .user:
-                if m.content.isEmpty { continue }
+                if m.content.isEmpty && (m.images ?? []).isEmpty { continue }
                 if let team = m.team {
                     m.content = Self.wrapBotMessage(m.content, from: team.otherBotName, taskID: team.taskID)
                     m.team = nil
@@ -134,12 +148,32 @@ public final class ChatViewModel: ObservableObject {
             }
             out.append(m)
         }
-        return out
+        return ImageStore.forSending(out, folder: imagesFolder)
+    }
+
+    // MARK: Pictures
+
+    /// Adds a picture (any format macOS reads) to the message being written. Returns an error to show, if any.
+    @discardableResult
+    public func attachImage(data: Data) -> String? {
+        guard pendingImages.count < ImageStore.maxImagesPerMessage else { return ImageError.tooMany.localizedDescription }
+        do {
+            pendingImages.append(try ImageStore.save(data, in: imagesFolder))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    public func removePendingImage(_ id: UUID) {
+        guard let i = pendingImages.firstIndex(where: { $0.id == id }) else { return }
+        ImageStore.delete(pendingImages[i], in: imagesFolder)
+        pendingImages.remove(at: i)
     }
 
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isStreaming, !isPaused else { return }
+        guard !text.isEmpty || !pendingImages.isEmpty, !isStreaming, !isPaused else { return }
         draft = ""
         send(text: text)
     }
@@ -152,8 +186,13 @@ public final class ChatViewModel: ObservableObject {
         }
         lastError = nil
         haltStatus = nil
-        currentTask = TaskContext(taskID: UUID(), originBotID: bot.id)
-        messages.append(ChatMessage(role: .user, content: text))
+        let task = TaskContext(taskID: UUID(), originBotID: bot.id)
+        currentTask = task
+        currentMentions = router?.bots(mentionedIn: text, by: bot.id) ?? []
+        router?.userMentioned(currentMentions.map(\.id), task: task.taskID)
+        let attached = pendingImages
+        pendingImages = []
+        messages.append(ChatMessage(role: .user, content: text, images: attached.isEmpty ? nil : attached))
         persist()
         isStreaming = true
         replyTask = Task { [weak self] in await self?.runReply() }
@@ -204,6 +243,7 @@ public final class ChatViewModel: ObservableObject {
         lastError = nil
         haltStatus = nil
         currentTask = task
+        currentMentions = []
         let incoming = ChatMessage(role: .user, content: text,
                                    team: TeamInfo(taskID: task.taskID, otherBotID: sender.id, otherBotName: sender.name))
         messages.append(incoming)

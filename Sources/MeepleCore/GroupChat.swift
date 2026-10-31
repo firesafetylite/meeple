@@ -24,11 +24,13 @@ public struct GroupMessage: Codable, Identifiable, Equatable, Sendable {
     public var text: String
     public var date: Date
     public var isError: Bool
+    public var images: [ImageAttachment]?
 
     public var isUser: Bool { senderBotID == nil }
 
     public init(id: UUID = UUID(), senderBotID: UUID?, senderName: String, text: String,
-                date: Date = Date(), isError: Bool = false) {
+                date: Date = Date(), isError: Bool = false, images: [ImageAttachment]? = nil) {
+        self.images = images
         self.id = id
         self.senderBotID = senderBotID
         self.senderName = senderName
@@ -99,6 +101,7 @@ extension MeepleStorage {
     /// Removes exactly one group's message file.
     public func deleteGroupMessages(_ id: UUID) {
         try? FileManager.default.removeItem(at: groupMessagesFile(id))
+        try? FileManager.default.removeItem(at: groupImagesFolder(id))
     }
 }
 
@@ -127,6 +130,9 @@ public final class GroupChatViewModel: ObservableObject {
     @Published public private(set) var typing: [UUID] = []
     @Published public private(set) var isRunning = false
     @Published public private(set) var lastError: String?
+    /// Pictures attached to the message being written.
+    @Published public private(set) var pendingImages: [ImageAttachment] = []
+    public var imagesFolder: URL { storage.groupImagesFolder(group.id) }
 
     public weak var host: GroupHost?
     /// Most bot replies one user message can set off (the user's own message always starts a fresh count).
@@ -156,9 +162,11 @@ public final class GroupChatViewModel: ObservableObject {
 
     public func send(text rawText: String) {
         let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxMessageLength))
-        guard !text.isEmpty, !isRunning else { return }
+        guard !text.isEmpty || !pendingImages.isEmpty, !isRunning else { return }
         lastError = nil
-        let message = GroupMessage(senderBotID: nil, senderName: "You", text: text)
+        let attached = pendingImages
+        pendingImages = []
+        let message = GroupMessage(senderBotID: nil, senderName: "You", text: text, images: attached.isEmpty ? nil : attached)
         messages.append(message)
         persist(message)
         let first = Self.mentioned(in: text, among: members, excluding: nil)
@@ -171,6 +179,23 @@ public final class GroupChatViewModel: ObservableObject {
         let text = draft
         draft = ""
         send(text: text)
+    }
+
+    @discardableResult
+    public func attachImage(data: Data) -> String? {
+        guard pendingImages.count < ImageStore.maxImagesPerMessage else { return ImageError.tooMany.localizedDescription }
+        do {
+            pendingImages.append(try ImageStore.save(data, in: imagesFolder))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    public func removePendingImage(_ id: UUID) {
+        guard let i = pendingImages.firstIndex(where: { $0.id == id }) else { return }
+        ImageStore.delete(pendingImages[i], in: imagesFolder)
+        pendingImages.remove(at: i)
     }
 
     public func stop() {
@@ -187,20 +212,7 @@ public final class GroupChatViewModel: ObservableObject {
 
     /// Members named with @Name in `text`, in the order they appear.
     public static func mentioned(in text: String, among members: [Bot], excluding: UUID?) -> [Bot] {
-        let lower = text.lowercased()
-        var hits: [(Int, Bot)] = []
-        for bot in members where bot.id != excluding {
-            let needle = "@" + bot.name.lowercased()
-            var from = lower.startIndex
-            while let r = lower.range(of: needle, range: from..<lower.endIndex) {
-                from = r.upperBound
-                // The name must end there (not "@Ann" inside "@Annabel").
-                if r.upperBound < lower.endIndex, lower[r.upperBound].isLetter || lower[r.upperBound].isNumber { continue }
-                hits.append((lower.distance(from: lower.startIndex, to: r.lowerBound), bot))
-                break
-            }
-        }
-        return hits.sorted { $0.0 < $1.0 }.map(\.1)
+        Mentions.mentioned(in: text, among: members, excluding: excluding)
     }
 
     // MARK: The conversation loop
@@ -262,9 +274,10 @@ public final class GroupChatViewModel: ObservableObject {
             if m.senderBotID == bot.id {
                 wire.append(ChatMessage(role: .assistant, content: m.text))
             } else {
-                wire.append(ChatMessage(role: .user, content: "\(m.senderName): \(m.text)"))
+                wire.append(ChatMessage(role: .user, content: "\(m.senderName): \(m.text)", images: m.images))
             }
         }
+        wire = ImageStore.forSending(wire, folder: imagesFolder)
         let lastUser = messages.last(where: { $0.isUser })?.text ?? ""
         let effort = host.groupThinkingLevel.effort(model: host.groupModel, lastUserText: lastUser, usesTools: false, toolRounds: 0)
         let request = ChatRequest(messages: wire, model: host.groupModel, tools: [], reasoningEffort: effort)

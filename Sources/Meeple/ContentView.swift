@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import MeepleCore
 import MeepleUI
 
@@ -14,6 +15,7 @@ struct ContentView: View {
     @EnvironmentObject var ui: UIState
     @AppStorage("meeple.appearance") private var appearance = AppearanceChoice.system.rawValue
     @AppStorage("meeple.teamPanelHidden") private var teamPanelHidden = false
+    @State private var pasteMonitorInstalled = false
 
     /// Below this width the Team Activity panel hides.
     static let teamPanelMinWindowWidth: CGFloat = 1000
@@ -51,6 +53,7 @@ struct ContentView: View {
         .tint(MeepleTheme.accent)
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(AppearanceChoice(rawValue: appearance)?.scheme)
+        .onAppear(perform: installPasteMonitor)
         .sheet(item: $ui.botSettings) { request in
             BotSettingsView(model: model, request: request,
                             onDelete: { ui.confirmingDelete = $0 })
@@ -102,6 +105,25 @@ struct ContentView: View {
             Button("OK", role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
+        }
+    }
+
+    /// ⌘V with only a picture on the clipboard attaches it to the open chat; text pastes as usual.
+    private func installPasteMonitor() {
+        guard !pasteMonitorInstalled else { return }
+        pasteMonitorInstalled = true
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, ui] event in
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "v",
+                  NSApp.keyWindow?.attachedSheet == nil, ui.teamFeed == nil,
+                  PictureInput.clipboardIsPictureOnly() else { return event }
+            let pictures = PictureInput.fromClipboard()
+            if let gid = model.selectedGroupID, let group = model.groupChat(for: gid) {
+                for data in pictures { if let problem = group.attachImage(data: data) { model.errorMessage = problem; break } }
+            } else if let id = model.selectedBotID, let chat = model.chat(for: id) {
+                for data in pictures { if let problem = chat.attachImage(data: data) { model.errorMessage = problem; break } }
+            } else { return event }
+            return nil
         }
     }
 

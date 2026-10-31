@@ -62,6 +62,10 @@ public final class MeepleStorage: @unchecked Sendable {
     public func chatFile(_ id: UUID) -> URL { botFolder(id).appendingPathComponent("chat.jsonl") }
     public func legacyChatFile(_ id: UUID) -> URL { botFolder(id).appendingPathComponent("chat.json") }
     public func memoryFile(_ id: UUID) -> URL { botFolder(id).appendingPathComponent("memory.json") }
+    public func imagesFolder(botID id: UUID) -> URL { botFolder(id).appendingPathComponent("images", isDirectory: true) }
+    public func groupImagesFolder(_ id: UUID) -> URL {
+        root.appendingPathComponent("groups", isDirectory: true).appendingPathComponent("\(id.uuidString)-images", isDirectory: true)
+    }
     public func filesFolder(_ id: UUID) -> URL { botFolder(id).appendingPathComponent("files", isDirectory: true) }
 
     // MARK: Bots

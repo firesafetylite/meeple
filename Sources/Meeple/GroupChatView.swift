@@ -27,9 +27,16 @@ struct GroupChatView: View {
                 Hairline()
             }
             messagesList
+            MentionPicker(draft: $chat.draft, candidates: chat.members)
+            PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
             composer
         }
         .background(MeepleTheme.window)
+        .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
+            PictureInput.load(from: providers) { data in
+                if let problem = chat.attachImage(data: data) { model.errorMessage = problem }
+            }
+        }
     }
 
     private var header: some View {
@@ -73,7 +80,7 @@ struct GroupChatView: View {
                     ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
                         let prev = index > 0 ? chat.messages[index - 1] : nil
                         let sameSender = prev?.senderBotID == message.senderBotID && prev?.isError == message.isError
-                        GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender)
+                        GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender, imagesFolder: chat.imagesFolder)
                             .padding(.top, index == 0 ? 0 : (sameSender ? 3 : 12))
                             .id(message.id)
                     }
@@ -103,9 +110,18 @@ struct GroupChatView: View {
     }
 
     private var composer: some View {
-        let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.pendingImages.isEmpty
         return HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message \(chat.group.name)", text: $chat.draft, axis: .vertical)
+            AttachMenu { data in
+                if let problem = chat.attachImage(data: data) { model.errorMessage = problem }
+            }
+            Button { chat.draft += (chat.draft.isEmpty || chat.draft.hasSuffix(" ")) ? "@" : " @" } label: {
+                Image(systemName: "at").font(.system(size: 13, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                    .frame(width: 22, height: 26)
+            }
+            .buttonStyle(.plain)
+            .help("Mention a bot: only the bots you @ will answer")
+            TextField("Message \(chat.group.name)  (@ to pick bots)", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .lineLimit(1...6)
@@ -150,15 +166,21 @@ struct GroupMessageRow: View {
     let message: GroupMessage
     let bot: Bot?
     let showSender: Bool
+    var imagesFolder: URL?
 
     var body: some View {
         if message.isUser && !message.isError {
             HStack {
                 Spacer(minLength: 50)
-                MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12))
-                    .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
-                    .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
+                    if !message.text.isEmpty {
+                        MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                            .padding(.horizontal, 13).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                    }
+                }
+                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else if message.isUser {
             Text(message.text)
