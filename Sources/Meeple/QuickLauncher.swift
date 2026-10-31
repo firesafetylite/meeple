@@ -21,6 +21,7 @@ final class QuickLauncherController: NSObject, NSWindowDelegate {
     private var state: QuickLauncherState?
     private var keyMonitor: Any?
     private var settingsWatch: AnyCancellable?
+    private var sizeWatch: AnyCancellable?
 
     init(model: AppModel, openChat: @escaping (UUID) -> Void) {
         self.model = model
@@ -57,24 +58,42 @@ final class QuickLauncherController: NSObject, NSWindowDelegate {
         self.panel = panel
         let host = NSHostingView(rootView: QuickLauncherView(state: state).environmentObject(model))
         panel.contentView = host
-        panel.setContentSize(NSSize(width: 520, height: 330))
+        panel.setContentSize(NSSize(width: 520, height: state.desiredHeight))
         if let screen = NSScreen.main {
             let f = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: f.midX - 260, y: f.minY + f.height * 0.62))
+            // The top edge stays put as the panel grows, so it never jumps around.
+            panel.setFrameTopLeftPoint(NSPoint(x: f.midX - 260, y: f.minY + f.height * 0.72))
+        }
+        sizeWatch = state.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.fitHeight() }
         }
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
     }
 
+    /// Resizes to fit what is showing, keeping the top edge where it is.
+    private func fitHeight() {
+        guard let panel, let state, panel.isVisible else { return }
+        let target = state.desiredHeight
+        let current = panel.contentRect(forFrameRect: panel.frame).height
+        guard abs(target - current) > 1 else { return }
+        var frame = panel.frame
+        let newFrameHeight = panel.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 520, height: target)).height
+        frame.origin.y += frame.height - newFrameHeight
+        frame.size.height = newFrameHeight
+        panel.setFrame(frame, display: true, animate: false)
+    }
+
     func close() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        sizeWatch = nil
         panel?.orderOut(nil)
         state = nil
     }
 
     private func makePanel() -> QuickLauncherPanel {
-        let p = QuickLauncherPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 330),
+        let p = QuickLauncherPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 120),
                                    styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
         p.titleVisibility = .hidden
@@ -97,6 +116,13 @@ final class QuickLauncherController: NSObject, NSWindowDelegate {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let panel = self.panel, event.window === panel, let state = self.state else { return event }
             let cmd = event.modifierFlags.contains(.command)
+            // ⌘V with only a picture on the clipboard attaches it; text pastes as usual.
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers == "v", state.stage == .talk, state.chat == nil,
+               PictureInput.clipboardIsPictureOnly() {
+                PictureInput.fromClipboard().forEach { state.attach($0) }
+                return nil
+            }
             switch event.keyCode {
             case 53: self.close(); return nil                               // Escape
             case 126 where state.stage == .pick: state.move(-1); return nil // Up
@@ -143,6 +169,49 @@ final class QuickLauncherState: ObservableObject {
         guard let b = chosen ?? (list.indices.contains(index) ? list[index] : nil) else { return }
         bot = b
         stage = .talk
+        // Pictures attach to the bot's own chat draft, so watch it for changes.
+        if let vm = model.chat(for: b.id) {
+            watch = vm.objectWillChange.sink { [weak self] _ in
+                DispatchQueue.main.async { self?.objectWillChange.send() }
+            }
+        }
+    }
+
+    var targetChat: ChatViewModel? { bot.flatMap { model.chat(for: $0.id) } }
+
+    var pendingImages: [ImageAttachment] { chat == nil ? (targetChat?.pendingImages ?? []) : [] }
+
+    func attach(_ data: Data) {
+        guard let vm = targetChat else { return }
+        problem = vm.attachImage(data: data)
+    }
+
+    func removePicture(_ id: UUID) { targetChat?.removePendingImage(id) }
+
+    /// The bot's reply as plain text, for copying.
+    func copyReply() {
+        let text = replyText
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = true
+    }
+
+    @Published var copied = false
+
+    /// How tall the panel should be for what is showing now.
+    var desiredHeight: CGFloat {
+        let input: CGFloat = 54, footer: CGFloat = 38
+        switch stage {
+        case .pick:
+            let n = candidates.count
+            return input + 1 + (n == 0 ? 52 : CGFloat(min(n, 6)) * 34 + 16) + 1 + footer
+        case .talk:
+            var h = input + 1 + footer
+            if !pendingImages.isEmpty { h += 70 }
+            if chat != nil || problem != nil { h += (chat == nil ? 40 : 240) }
+            return h
+        }
     }
 
     func back() {
@@ -153,7 +222,7 @@ final class QuickLauncherState: ObservableObject {
 
     func send() {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let bot, !text.isEmpty, let vm = model.chat(for: bot.id) else { return }
+        guard let bot, let vm = model.chat(for: bot.id), !text.isEmpty || !vm.pendingImages.isEmpty else { return }
         if vm.isStreaming { problem = "\(bot.name) is still replying."; return }
         let before = vm.messages.count
         vm.send(text: text)
@@ -163,6 +232,7 @@ final class QuickLauncherState: ObservableObject {
         }
         message = ""
         problem = nil
+        copied = false
         sentAt = before
         chat = vm
         watch = vm.objectWillChange.sink { [weak self] _ in
@@ -198,6 +268,7 @@ struct QuickLauncherView: View {
                         .textFieldStyle(.plain).font(.system(size: 17))
                         .focused($focused)
                         .onSubmit { state.send() }
+                    if state.chat == nil { AttachMenu { state.attach($0) } }
                 } else {
                     Image(systemName: "magnifyingglass").foregroundStyle(MeepleTheme.muted)
                     TextField("Pick a bot", text: $state.query)
@@ -207,16 +278,37 @@ struct QuickLauncherView: View {
                         .onChange(of: state.query) { _, _ in state.index = 0 }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
-            Hairline()
-            Group {
-                if state.stage == .pick { pickList } else { replyArea }
+            .padding(.horizontal, 16).frame(height: 54)
+            if !state.pendingImages.isEmpty, let vm = state.targetChat {
+                HStack(spacing: 8) {
+                    ForEach(state.pendingImages) { image in
+                        PictureThumb(image: image, folder: vm.imagesFolder, side: 52)
+                            .overlay(alignment: .topTrailing) {
+                                Button { state.removePicture(image.id) } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.system(size: 14))
+                                        .foregroundStyle(.white, .black.opacity(0.65))
+                                }
+                                .buttonStyle(.plain).padding(2)
+                            }
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16).padding(.bottom, 8)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             Hairline()
+            if state.stage == .pick {
+                pickList.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if state.chat != nil || state.problem != nil {
+                replyArea.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            if state.stage == .pick || state.chat != nil || state.problem != nil { Hairline() }
             footer
         }
         .background(MeepleTheme.window)
+        .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
+            guard state.stage == .talk, state.chat == nil else { return false }
+            return PictureInput.load(from: providers) { state.attach($0) }
+        }
         .onAppear { focused = true }
         .onChange(of: state.stage) { _, _ in focused = true }
     }
@@ -290,9 +382,6 @@ struct QuickLauncherView: View {
                         MarkdownText(text, color: MeepleTheme.text, codeBackground: MeepleTheme.field)
                             .textSelection(.enabled)
                     }
-                } else if state.problem == nil {
-                    Text("Return sends. The reply also lands in \(state.bot?.name ?? "the bot")'s chat.")
-                        .foregroundStyle(MeepleTheme.muted).font(.system(size: 12))
                 }
             }
             .padding(14)
@@ -309,11 +398,14 @@ struct QuickLauncherView: View {
                 if state.chat == nil { Button("Change bot") { state.back() }.buttonStyle(MeepleQuietButtonStyle()) }
             }
             Spacer()
+            if !state.replyText.isEmpty {
+                Button(state.copied ? "Copied" : "Copy reply") { state.copyReply() }.buttonStyle(MeepleQuietButtonStyle())
+            }
             Button("Open Chat ⌘↩") { state.openFullChat() }.buttonStyle(MeepleQuietButtonStyle())
             hint("Esc", "close")
         }
         .font(.system(size: 11.5))
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, 14).frame(height: 38)
     }
 
     private func hint(_ key: String, _ what: String) -> some View {

@@ -115,6 +115,7 @@ struct ContentView: View {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, ui] event in
             guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                   event.charactersIgnoringModifiers == "v",
+                  !(event.window is QuickLauncherPanel),
                   NSApp.keyWindow?.attachedSheet == nil, ui.teamFeed == nil,
                   PictureInput.clipboardIsPictureOnly() else { return event }
             let pictures = PictureInput.fromClipboard()
