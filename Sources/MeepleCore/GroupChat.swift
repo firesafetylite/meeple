@@ -142,6 +142,10 @@ public protocol GroupHost: AnyObject {
 }
 
 extension GroupHost {
+    /// The model one member answers with (its own, or the app default).
+    public func groupModel(for botID: UUID) -> String {
+        groupBots.first { $0.id == botID }?.effectiveModel(appModel: groupModel) ?? groupModel
+    }
     public func groupMessageArrived(_ groupID: UUID) {}
     public func groupTypingChanged() {}
 }
@@ -348,8 +352,9 @@ public final class GroupChatViewModel: ObservableObject {
         }
         wire = ImageStore.forSending(wire, folder: imagesFolder)
         let lastUser = messages.last(where: { $0.isUser })?.text ?? ""
-        let effort = host.groupThinkingLevel.effort(model: host.groupModel, lastUserText: lastUser, usesTools: false, toolRounds: 0)
-        let request = ChatRequest(messages: wire, model: host.groupModel, tools: [], reasoningEffort: effort)
+        let botModel = host.groupModel(for: bot.id)
+        let effort = host.groupThinkingLevel.effort(model: botModel, lastUserText: lastUser, usesTools: false, toolRounds: 0)
+        let request = ChatRequest(messages: wire, model: botModel, tools: [], reasoningEffort: effort)
 
         typing.append(bot.id)
         defer { typing.removeAll { $0 == bot.id } }

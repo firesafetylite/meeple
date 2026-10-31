@@ -130,12 +130,15 @@ public final class AppModel: ObservableObject {
 
     public func bot(_ id: UUID) -> Bot? { bots.first { $0.id == id } }
 
+    /// The bot's own model, or the app-wide one.
+    public func effectiveModel(for bot: Bot) -> String { bot.effectiveModel(appModel: settings.model) }
+
     /// The chat for a bot, created on first use.
     public func chat(for id: UUID) -> ChatViewModel? {
         if let existing = chats[id] { return existing }
         guard let bot = bot(id) else { return nil }
         let vm = ChatViewModel(bot: bot, storage: storage, provider: makeProvider(settings, secrets),
-                               model: settings.model, memory: memory(for: id))
+                               model: effectiveModel(for: bot), memory: memory(for: id))
         vm.approvalTimeout = approvalTimeout
         vm.maxToolRounds = maxToolRounds
         vm.router = router
@@ -385,7 +388,7 @@ public final class AppModel: ObservableObject {
 
     /// Edit name, job, color and icon together (the edit sheet).
     public func updateBot(id: UUID, name: String, job: String, colorHex: String, icon: String,
-                          allowedTeammates: [UUID]? = nil, paused: Bool? = nil) throws {
+                          allowedTeammates: [UUID]? = nil, paused: Bool? = nil, model: String? = nil) throws {
         guard var bot = bot(id) else { throw BotError.notFound }
         let (cleanName, cleanJob) = try validate(name: name, job: job)
         try checkUniqueName(cleanName, except: id)
@@ -394,6 +397,8 @@ public final class AppModel: ObservableObject {
         bot.job = cleanJob
         bot.colorHex = colorHex
         bot.icon = MeepleIcon.migrate(icon).string
+        // nil leaves the model alone; "" goes back to the app default.
+        if let model { bot.model = Bot.cleanModel(model) }
         try save(bot)
         if let paused { try setBotPaused(id, paused) }
     }
@@ -514,6 +519,7 @@ public final class AppModel: ObservableObject {
         try storage.saveBot(bot)
         if let i = bots.firstIndex(where: { $0.id == bot.id }) { bots[i] = bot }
         chats[bot.id]?.updateBot(bot)
+        chats[bot.id]?.model = effectiveModel(for: bot)
         refreshActivity()
     }
 
@@ -550,7 +556,7 @@ public final class AppModel: ObservableObject {
         try storage.saveSettings(next)
         settings = next
         for vm in chats.values {
-            vm.model = next.model
+            vm.model = vm.bot.effectiveModel(appModel: next.model)
             vm.thinkingLevel = next.thinkingLevel
             vm.provider = makeProvider(next, secrets)
         }

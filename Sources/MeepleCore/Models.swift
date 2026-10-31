@@ -17,12 +17,21 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var allowedTeammates: [UUID]
     /// The user paused just this bot: it doesn't reply, run tools, take team messages or run routines.
     public var paused: Bool
+    /// This bot's own model id; nil (or empty) means the app-wide model from Settings.
+    public var model: String?
+
+    /// The model this bot's requests use.
+    public func effectiveModel(appModel: String) -> String {
+        let own = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return own.isEmpty ? appModel : own
+    }
 
     public init(id: UUID = UUID(), name: String, job: String,
                 colorHex: String = BotPalette.defaultHex, icon: String = BotIcons.defaultIcon,
-                createdAt: Date = Date(), hasUnread: Bool = false, allowedTeammates: [UUID] = [], paused: Bool = false) {
+                createdAt: Date = Date(), hasUnread: Bool = false, allowedTeammates: [UUID] = [], paused: Bool = false, model: String? = nil) {
         self.allowedTeammates = allowedTeammates
         self.paused = paused
+        self.model = Bot.cleanModel(model)
         self.id = id
         self.name = name
         self.job = job
@@ -45,6 +54,13 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
         hasUnread = try c.decodeIfPresent(Bool.self, forKey: .hasUnread) ?? false
         allowedTeammates = try c.decodeIfPresent([UUID].self, forKey: .allowedTeammates) ?? []
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        model = Bot.cleanModel(try c.decodeIfPresent(String.self, forKey: .model))
+    }
+
+    /// Trims a model id; empty becomes nil (use the app default).
+    public static func cleanModel(_ raw: String?) -> String? {
+        let t = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? nil : t
     }
 }
 

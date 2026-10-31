@@ -1,7 +1,7 @@
 import SwiftUI
 import MeepleCore
 
-/// The Model row: shows the app-wide model and opens Settings (there is no per-bot model).
+/// The Model row in New Bot: shows the app-wide model and opens Settings (change it per bot in Edit Bot).
 public struct ModelRow: View {
     let modelName: String
     public init(modelName: String) { self.modelName = modelName }
@@ -16,7 +16,33 @@ public struct ModelRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("All bots use the model set in Meeple Settings.")
+        .help("New bots use the model set in Meeple Settings. Give a bot its own model in Edit Bot.")
+    }
+}
+
+/// Edit Bot's Model row: this bot's own model id, or empty for the app default (shown as the placeholder).
+public struct ModelField: View {
+    @Binding var text: String
+    let appModel: String
+    public init(text: Binding<String>, appModel: String) { _text = text; self.appModel = appModel }
+    public var body: some View {
+        FormRow("Model") {
+            HStack(spacing: 6) {
+                TextField("", text: $text, prompt: Text(appModel.isEmpty ? "App default" : appModel))
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button("Use app default") { text = "" }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(MeepleTheme.muted)
+                        .fixedSize()
+                        .help("Clear this bot's model so it uses \(appModel.isEmpty ? "the app model" : appModel) from Settings")
+                }
+            }
+        }
+        .help("Leave empty to use the model from Meeple Settings.")
     }
 }
 
@@ -37,6 +63,7 @@ public struct BotSettingsView: View {
     @State private var teammates: Set<UUID> = []
     @State private var messaging = false
     @State private var paused = false
+    @State private var modelID = ""
     @State private var error: String?
     @State private var loaded = false
 
@@ -61,7 +88,7 @@ public struct BotSettingsView: View {
                         BotGeneralForm(title: "Edit Bot", name: $name, job: $job, colorHex: $colorHex, icon: $icon,
                                        messaging: $messaging, teammates: $teammates,
                                        otherBots: model.bots.filter { $0.id != botID }) {
-                            ModelRow(modelName: model.settings.model)
+                            ModelField(text: $modelID, appModel: model.settings.model)
                             LinkRow("Memory", value: memoryValue) { tab = .memory }
                             SwitchRow("Paused", caption: "No replies, tools or team messages until resumed", isOn: $paused)
                         }
@@ -117,6 +144,7 @@ public struct BotSettingsView: View {
         teammates = Set(bot.allowedTeammates)
         messaging = !teammates.isEmpty
         paused = bot.paused
+        modelID = bot.model ?? ""
     }
 
     /// Teammates actually saved: none when "Message other bots" is off.
@@ -126,6 +154,7 @@ public struct BotSettingsView: View {
         guard let bot else { return false }
         return name != bot.name || job != bot.job || colorHex != bot.colorHex || icon != bot.icon
             || effectiveTeammates != Set(bot.allowedTeammates) || paused != bot.paused
+            || Bot.cleanModel(modelID) != bot.model
     }
 
     private func requestDelete() {
@@ -139,7 +168,7 @@ public struct BotSettingsView: View {
             do {
                 try model.updateBot(id: botID, name: name, job: job, colorHex: colorHex, icon: icon,
                                     allowedTeammates: model.bots.map(\.id).filter(effectiveTeammates.contains),
-                                    paused: paused)
+                                    paused: paused, model: modelID)
             } catch {
                 self.error = error.localizedDescription
                 tab = .general
