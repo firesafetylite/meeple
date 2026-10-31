@@ -25,19 +25,26 @@ struct DividedLayout: _VariadicView_MultiViewRoot {
 }
 
 /// One row: label on the left (84pt), value on the right.
+/// Pickers pass `leading: true` so they start right after the label, and `firstLineHeight`
+/// (their first row's height) so the label sits beside that first row instead of floating mid-grid.
 public struct FormRow<Value: View>: View {
     let label: String
+    let leading: Bool
+    let firstLineHeight: CGFloat?
     let value: Value
-    public init(_ label: String, @ViewBuilder value: () -> Value) {
+    public init(_ label: String, leading: Bool = false, firstLineHeight: CGFloat? = nil, @ViewBuilder value: () -> Value) {
         self.label = label
+        self.leading = leading
+        self.firstLineHeight = firstLineHeight
         self.value = value()
     }
     public var body: some View {
-        HStack(spacing: 12) {
-            Text(label).foregroundStyle(MeepleTheme.text).frame(width: 84, alignment: .leading)
-            value.frame(maxWidth: .infinity, alignment: .trailing)
+        HStack(alignment: firstLineHeight == nil ? .center : .top, spacing: 12) {
+            Text(label).foregroundStyle(MeepleTheme.text)
+                .frame(width: 84, height: firstLineHeight, alignment: .leading)
+            value.frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, firstLineHeight == nil ? 6 : 8)
         .frame(minHeight: 36)
     }
 }
@@ -94,14 +101,18 @@ public struct MeepleIconPicker: View {
         self.colorHex = colorHex
     }
     private var current: MeepleIcon { MeepleIcon.migrate(icon) }
+    /// Tile size and gap; the grid is 3 * 36 + 2 * 8 = 124pt wide.
+    public static let tile: CGFloat = 36
+    public static let gap: CGFloat = 8
 
     public var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 2), count: 3), spacing: 2) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.tile), spacing: Self.gap), count: 3),
+                  alignment: .leading, spacing: Self.gap) {
             ForEach(MeepleIcon.Body.allCases, id: \.self) { b in
                 let selected = b == current.body
                 Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {
-                    BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 24)
-                        .frame(width: 32, height: 32)
+                    BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 26)
+                        .frame(width: Self.tile, height: Self.tile)
                         .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(selected ? MeepleTheme.selection : .clear))
                         .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
                         .contentShape(Rectangle())
@@ -118,6 +129,8 @@ public struct MeepleIconPicker: View {
 public struct TintPicker: View {
     @Binding var colorHex: String
     public init(colorHex: Binding<String>) { _colorHex = colorHex }
+    /// Height of one swatch including its selection ring (18 + 2 * 3.5).
+    public static let swatch: CGFloat = 25
 
     @StateObject private var panel = ColorPanelBridge()
     private var customSelected: Bool { BotPalette.isCustom(colorHex) }
@@ -247,8 +260,10 @@ public struct BotGeneralForm<Extra: View>: View {
                 }
             }
             FormGroup {
-                FormRow("Icon") { MeepleIconPicker(icon: $icon, colorHex: colorHex) }
-                FormRow("Color") { TintPicker(colorHex: $colorHex) }
+                FormRow("Icon", leading: true, firstLineHeight: MeepleIconPicker.tile) {
+                    MeepleIconPicker(icon: $icon, colorHex: colorHex).fixedSize()
+                }
+                FormRow("Color", leading: true, firstLineHeight: TintPicker.swatch) { TintPicker(colorHex: $colorHex) }
             }
             FormGroup {
                 extraRows
