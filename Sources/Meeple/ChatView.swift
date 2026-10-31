@@ -203,7 +203,7 @@ struct ChatView: View {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
                                     MessageBubble(message: message, imagesFolder: chat.imagesFolder,
-                                                  toolRanAlready: { if case .message(let n)? = items.indices.contains(index + 1) ? items[index + 1] : nil { return n.role == .tool }; return false }(),
+                                                  toolRanAlready: { if case .message(let n)? = items.indices.contains(index + 1) ? items[index + 1] : nil { return n.role == .tool || n.kind == .approval }; return false }(),
                                                   quotedBot: chat.bot, mentionNames: model.bots.map(\.name),
                                                   onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
                                                   onReply: message.isError ? nil : { chat.startReply(to: message) })
@@ -439,50 +439,106 @@ struct ToolResultRow: View {
 struct ApprovalCard: View {
     let message: ChatMessage
     @ObservedObject var chat: ChatViewModel
+    @State private var expanded = false
+
+    private var info: ApprovalInfo? { message.approval }
+
+    /// A short, plain description of what is being asked, taken from the tool's arguments.
+    static func preview(_ info: ApprovalInfo?) -> String {
+        guard let info else { return "" }
+        let args = (try? JSONValue.parse(info.arguments)) ?? .object([:])
+        switch info.toolName {
+        case "run_command":
+            return args["command"]?.stringValue ?? info.summary
+        case "write_file":
+            let n = args["text"]?.stringValue?.count ?? 0
+            return "Write \(args["path"]?.stringValue ?? "a file") (\(n) characters)"
+        case "write_note_file":
+            let n = args["text"]?.stringValue?.count ?? 0
+            return "Write note \(args["filename"]?.stringValue ?? "") (\(n) characters)"
+        default:
+            return info.summary.split(whereSeparator: \.isNewline).first.map(String.init) ?? info.toolName
+        }
+    }
+
+    private var friendlyTool: String { (info?.toolName ?? "a tool").replacingOccurrences(of: "_", with: " ") }
 
     var body: some View {
-        let info = message.approval
         let pending = info?.status == .pending && chat.pendingApprovalIDs.contains(message.id)
-        VStack(alignment: .leading, spacing: 9) {
-            Label("\(chat.bot.name) wants to use “\(info?.toolName ?? "a tool")”", systemImage: "lock")
-                .font(.system(size: 13, weight: .semibold))
-            if let summary = info?.summary, !summary.isEmpty {
-                Text(summary)
-                    .font(.system(size: 13))
-                    .foregroundStyle(MeepleTheme.muted)
-                    .textSelection(.enabled)
+        if pending {
+            pendingCard
+        } else {
+            resolvedLine
+        }
+    }
+
+    /// After an answer, just one quiet line. Click it to see everything.
+    private var resolvedLine: some View {
+        let status = info?.status
+        let good = status == .approved
+        return VStack(alignment: .leading, spacing: 6) {
+            Button { expanded.toggle() } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: good ? "checkmark.shield" : "xmark.shield").font(.system(size: 11))
+                    Text("\(status?.label ?? "") · \(Self.preview(info))")
+                        .lineLimit(expanded ? nil : 1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
-            if let args = info?.arguments, !args.isEmpty {
-                Text(args)
-                    .font(.system(size: 12, design: .monospaced))
+            .buttonStyle(.plain)
+            if expanded, let info {
+                Text(info.summary)
+                    .font(.system(size: 11.5, design: .monospaced))
                     .textSelection(.enabled)
-                    .lineLimit(8)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
             }
-            if pending {
-                HStack(spacing: 6) {
-                    Spacer()
-                    Button("Deny") { chat.deny(message.id) }
-                        .buttonStyle(MeepleButtonStyle())
-                    Button("Always allow") { chat.approveAlways(message.id) }
-                        .buttonStyle(MeepleButtonStyle())
-                        .help("Approve this and stop asking for “\(info?.toolName ?? "this tool")”. You can turn it back on in Settings.")
-                    Button("Approve") { chat.approve(message.id) }
-                        .buttonStyle(MeepleButtonStyle(primary: true))
-                }
-            } else {
-                Text(info?.status.label ?? "")
-                    .font(.system(size: 11.5, weight: .semibold))
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(MeepleTheme.muted)
+        .padding(.leading, 4)
+    }
+
+    private var pendingCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("\(chat.bot.name) wants to use \(friendlyTool)", systemImage: "lock")
+                .font(.system(size: 12.5, weight: .semibold))
+            Text(Self.preview(info))
+                .font(.system(size: 12, design: .monospaced))
+                .lineLimit(expanded ? 30 : 3)
+                .textSelection(.enabled)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+            HStack(spacing: 6) {
+                Button(expanded ? "Less" : "Details") { expanded.toggle() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(MeepleTheme.muted)
+                Spacer()
+                Button("Deny") { chat.deny(message.id) }
+                    .buttonStyle(MeepleButtonStyle())
+                Button("Always allow") { chat.approveAlways(message.id) }
+                    .buttonStyle(MeepleButtonStyle())
+                    .help("Approve this and stop asking for “\(info?.toolName ?? "this tool")”. You can turn it back on in Settings.")
+                Button("Approve") { chat.approve(message.id) }
+                    .buttonStyle(MeepleButtonStyle(primary: true))
+            }
+            if expanded, let info {
+                Text(info.summary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(pending ? MeepleTheme.pastel.opacity(0.7) : MeepleTheme.hairline))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(MeepleTheme.pastel.opacity(0.7)))
     }
 }
 
