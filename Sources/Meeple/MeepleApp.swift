@@ -24,10 +24,12 @@ struct MeepleApp: App {
         // Builds without a feed URL (e.g. `swift run`) skip the updater entirely.
         let hasFeed = (Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String).map { !$0.isEmpty } ?? false
         updaterController = SPUStandardUpdaterController(startingUpdater: hasFeed, updaterDelegate: nil, userDriverDelegate: nil)
-        let core = AppModel(storage: storage, secrets: KeychainSecretStore())
+        let core = AppModel(storage: storage, secrets: FileSecretStore(directory: storage.root, legacy: KeychainSecretStore()))
         _model = StateObject(wrappedValue: core)
         _host = StateObject(wrappedValue: BackgroundHost(model: core))
     }
+
+    @AppStorage("meeple.teamPanelHidden") private var teamPanelHidden = false
 
     var body: some Scene {
         // One main window. Closing it leaves Meeple running in the menu bar.
@@ -58,6 +60,8 @@ struct MeepleApp: App {
                     .disabled(model.selectedBotID == nil)
                 Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
+                Button(teamPanelHidden ? "Show Team Activity" : "Hide Team Activity") { teamPanelHidden.toggle() }
+                    .keyboardShortcut("t", modifiers: [.command, .option])
             }
         }
 

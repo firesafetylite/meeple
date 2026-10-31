@@ -26,13 +26,13 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
             Section("API key") {
-                SecureField("API key", text: $keyField, prompt: Text(model.hasAPIKey ? "Saved in Keychain" : "Paste your key"))
+                SecureField("API key", text: $keyField, prompt: Text(model.hasAPIKey ? "Saved" : "Paste your key"))
                 HStack {
                     Button("Save Key") {
                         do {
                             try model.setAPIKey(keyField)
                             keyField = ""
-                            status = "Key saved to your Keychain."
+                            status = "Key saved."
                         } catch { status = error.localizedDescription }
                     }
                     .disabled(keyField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -43,7 +43,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Text("Works with any key for the API address below. It is stored only in the macOS Keychain, never in a file.")
+                Text("Works with any key for the API address below. It is stored in a private file in Meeple's data folder that only your Mac user can read, so macOS never asks for your password.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("API address and model") {

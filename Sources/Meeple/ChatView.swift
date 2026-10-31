@@ -7,6 +7,7 @@ struct ChatView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
     @ObservedObject var chat: ChatViewModel
+    @AppStorage("meeple.teamPanelHidden") private var teamPanelHidden = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,6 +45,9 @@ struct ChatView: View {
             }
             .buttonStyle(MeepleQuietButtonStyle())
             .help("Edit \(chat.bot.name): name, look, connectors, memory")
+            Button { teamPanelHidden.toggle() } label: { Image(systemName: "sidebar.right") }
+                .buttonStyle(MeepleQuietButtonStyle())
+                .help(teamPanelHidden ? "Show Team Activity (⌥⌘T)" : "Hide Team Activity (⌥⌘T)")
         }
         .padding(.horizontal, 18)
         .frame(height: 52)

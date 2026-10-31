@@ -7,6 +7,7 @@ struct TeamActivityPanel: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
     @ObservedObject var router: TeamRouter
+    @AppStorage("meeple.teamPanelHidden") private var hidden = false
 
     var body: some View {
         let recent = Array(router.log.suffix(60).reversed())
@@ -17,6 +18,9 @@ struct TeamActivityPanel: View {
                 Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: { Text("See All") }
                     .buttonStyle(MeepleQuietButtonStyle())
                     .help("Team feed: every message between bots (⇧⌘T)")
+                Button { hidden = true } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(MeepleQuietButtonStyle())
+                    .help("Hide Team Activity (⌥⌘T, or the button at the top right of a chat, shows it again)")
             }
             .padding(.horizontal, 16)
             .frame(height: 52)

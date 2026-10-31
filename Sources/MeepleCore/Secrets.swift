@@ -74,3 +74,67 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     public func write(_ value: String, account: String) throws { lock.withLock { values[account] = value } }
     public func delete(_ account: String) throws { lock.withLock { values[account] = nil } }
 }
+
+/// Secrets in a private file (`secrets.json`, readable only by you) inside Meeple's data folder.
+/// No Keychain, so macOS never asks for your password. If `legacy` is given, a secret that isn't
+/// in the file yet is copied over from it once (one last Keychain prompt), and never asked for again.
+public final class FileSecretStore: SecretStore, @unchecked Sendable {
+    private struct Contents: Codable {
+        var values: [String: String] = [:]
+        /// Accounts already looked up in the legacy store, found or not.
+        var migrated: [String] = []
+    }
+
+    private let url: URL
+    private let legacy: SecretStore?
+    private let lock = NSLock()
+
+    public init(directory: URL, legacy: SecretStore? = nil) {
+        self.url = directory.appendingPathComponent("secrets.json")
+        self.legacy = legacy
+    }
+
+    private func load() -> Contents {
+        guard let data = try? Data(contentsOf: url), let c = try? JSONDecoder().decode(Contents.self, from: data) else { return Contents() }
+        return c
+    }
+
+    private func save(_ contents: Contents) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        let data = try JSONEncoder().encode(contents)
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".secrets.json.tmp")
+        fm.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600])
+        if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temp) }
+        else { try fm.moveItem(at: temp, to: url) }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    public func read(_ account: String) throws -> String? {
+        lock.lock(); defer { lock.unlock() }
+        var c = load()
+        if let v = c.values[account] { return v }
+        guard let legacy, !c.migrated.contains(account) else { return nil }
+        c.migrated.append(account)
+        if let old = (try? legacy.read(account)) ?? nil, !old.isEmpty { c.values[account] = old }
+        try? save(c)
+        return c.values[account]
+    }
+
+    public func write(_ value: String, account: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        var c = load()
+        c.values[account] = value
+        if !c.migrated.contains(account) { c.migrated.append(account) }
+        try save(c)
+    }
+
+    public func delete(_ account: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        var c = load()
+        c.values[account] = nil
+        if !c.migrated.contains(account) { c.migrated.append(account) }
+        try save(c)
+    }
+}

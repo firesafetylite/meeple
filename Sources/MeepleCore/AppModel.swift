@@ -419,7 +419,7 @@ public final class AppModel: ObservableObject {
         usage.limits = next.limits
     }
 
-    /// Saves the key to the Keychain only. Never written to disk or logs by Meeple.
+    /// Saves the key to the secret store (a private file). Never written to logs.
     public func setAPIKey(_ key: String) throws {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty {
