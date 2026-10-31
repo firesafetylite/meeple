@@ -26,7 +26,7 @@ struct SidebarView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
                 .padding(.horizontal, 20)
-                .padding(.bottom, 5)
+                .padding(.bottom, 6)
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(visibleBots) { bot in
@@ -50,14 +50,14 @@ struct SidebarView: View {
                         Text("No bots yet")
                             .foregroundStyle(MeepleTheme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
                     }
                     if !model.groups.isEmpty {
                         Text("Group Chats")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(MeepleTheme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
+                            .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 6)
                     }
                     ForEach(model.groups) { group in
                         GroupRow(group: group, bots: model.bots, chat: model.groupChat(for: group.id),

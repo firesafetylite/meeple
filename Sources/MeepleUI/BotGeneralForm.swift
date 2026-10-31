@@ -102,8 +102,8 @@ public struct MeepleIconPicker: View {
                 Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {
                     BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 24)
                         .frame(width: 32, height: 32)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? MeepleTheme.selection : .clear))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(selected ? MeepleTheme.selection : .clear))
+                        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

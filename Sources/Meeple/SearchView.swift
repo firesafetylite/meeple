@@ -29,7 +29,9 @@ struct SearchView: View {
                     .focused($focused)
                     .onSubmit { if let first = sections.first { open(first.target) } }
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
                         .buttonStyle(.plain).foregroundStyle(MeepleTheme.muted)
                 }
             }
@@ -91,7 +93,7 @@ struct SearchView: View {
             Image(systemName: s.isGroup ? "person.3" : "person").font(.system(size: 10.5))
             Text(s.title).font(.system(size: 11.5, weight: .semibold))
             Text("\(s.hits.count)").font(.system(size: 10.5, weight: .medium))
-                .padding(.horizontal, 5).padding(.vertical, 1)
+                .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Capsule().fill(MeepleTheme.pastel.opacity(0.3)))
             Spacer()
         }
@@ -112,7 +114,7 @@ struct SearchView: View {
                 Text(Self.time.string(from: hit.date)).font(.system(size: 11)).foregroundStyle(MeepleTheme.muted).monospacedDigit()
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(SearchRowStyle())

@@ -137,7 +137,7 @@ struct AddConnectorSheet: View {
             SheetFooter(primaryTitle: "Add", primaryDisabled: github ? token.isEmpty : (name.isEmpty || url.isEmpty),
                         onCancel: { dismiss() }, onPrimary: add)
         }
-        .padding(EdgeInsets(top: 16, leading: 22, bottom: 14, trailing: 22))
+        .padding(MeepleMetrics.sheetInsets)
         .frame(width: 420)
         .frame(minHeight: 300, idealHeight: 460, maxHeight: 640)
         .background(MeepleTheme.window)

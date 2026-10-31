@@ -42,7 +42,7 @@ struct GroupChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 ForEach(chat.members.prefix(4)) { member in
                     BotAvatar(bot: member, size: 26, awake: chat.typing.contains(member.id))
                 }
@@ -60,7 +60,7 @@ struct GroupChatView: View {
                 .help("Rename the group or change who is in it")
         }
         .padding(.horizontal, 18)
-        .frame(height: 52)
+        .frame(height: MeepleMetrics.headerHeight)
     }
 
     private var messagesList: some View {
@@ -75,7 +75,7 @@ struct GroupChatView: View {
                                 .foregroundStyle(MeepleTheme.muted)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
+                        .padding(.top, 60)
                     }
                     ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
                         let prev = index > 0 ? chat.messages[index - 1] : nil
@@ -94,8 +94,8 @@ struct GroupChatView: View {
                             HStack(spacing: 8) {
                                 BotAvatar(bot: b, size: 24, awake: true)
                                 ThinkingDots()
-                                    .padding(.horizontal, 13).padding(.vertical, 8)
-                                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
+                                    .padding(.horizontal, MeepleMetrics.bubbleH).padding(.vertical, MeepleMetrics.bubbleV)
+                                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(MeepleTheme.bubble))
                                 Spacer()
                             }
                             .padding(.top, 12)
@@ -146,10 +146,10 @@ struct GroupChatView: View {
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
         .frame(maxWidth: ChatLayout.columnWidth)
         .padding(.horizontal, 24)
         .padding(.bottom, 18)
@@ -187,8 +187,8 @@ struct GroupMessageRow: View {
                     if !message.text.isEmpty {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quotedBot) }
                         MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12), mentions: mentionNames)
-                        .padding(.horizontal, 13).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                        .padding(.horizontal, MeepleMetrics.bubbleH).padding(.vertical, MeepleMetrics.bubbleV)
+                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(MeepleTheme.accent))
                     }
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
@@ -223,8 +223,8 @@ struct GroupMessageRow: View {
                             MarkdownText(message.text, color: ink, codeBackground: ink.opacity(0.10), mentions: mentionNames)
                         }
                     }
-                    .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(message.isError ? MeepleTheme.bubble : (colors?.fill ?? MeepleTheme.bubble)))
+                    .padding(.horizontal, MeepleMetrics.bubbleH).padding(.vertical, MeepleMetrics.bubbleV)
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(message.isError ? MeepleTheme.bubble : (colors?.fill ?? MeepleTheme.bubble)))
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
                 .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply)
@@ -253,16 +253,16 @@ struct GroupEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(editingID == nil ? "New Group Chat" : "Edit Group").font(.system(size: 16, weight: .semibold))
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Name").font(.system(size: 12, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+            Text(editingID == nil ? "New Group Chat" : "Edit Group").font(.system(size: 15, weight: .semibold))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Name").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                 TextField("Planning crew", text: $name)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 10).frame(height: 30)
                     .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(MeepleTheme.hairline))
             }
-            Text("Bots in the group (pick at least two)").font(.system(size: 12, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+            Text("Bots in the group (pick at least two)").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(model.bots) { bot in
@@ -309,7 +309,7 @@ struct GroupEditorSheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || picked.count < 2)
             }
         }
-        .padding(EdgeInsets(top: 18, leading: 22, bottom: 16, trailing: 22))
+        .padding(MeepleMetrics.sheetInsets)
         .frame(width: 380)
         .background(MeepleTheme.window)
         .onAppear {

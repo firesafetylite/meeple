@@ -141,7 +141,7 @@ struct ReactionBadge: View {
         Button { remove?() } label: {
             Text(emoji)
                 .font(.system(size: 13))
-                .padding(.horizontal, 7)
+                .padding(.horizontal, 8)
                 .frame(height: 22)
                 .background(Capsule().fill(MeepleTheme.field))
                 .overlay(Capsule().strokeBorder(MeepleTheme.hairline))
@@ -157,13 +157,13 @@ struct ReplyQuoteBlock: View {
     var bot: Bot?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             ReplyWho(quote: quote, bot: bot, size: 16, font: 12)
             Text(quote.text).font(.system(size: 12)).lineLimit(2).foregroundStyle(MeepleTheme.muted)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 13).strokeBorder(MeepleTheme.hairline))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
         .padding(.bottom, 1)
     }
 }
@@ -201,7 +201,7 @@ struct ReplyStrip: View {
                 Spacer(minLength: 8)
                 Button(action: cancel) {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
-                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Cancel reply")

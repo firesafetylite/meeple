@@ -34,6 +34,22 @@ public enum MeepleTheme {
     public static let lightFace = Color(red: 0xf3 / 255, green: 0xf1 / 255, blue: 0xec / 255)
 }
 
+/// Shared sizes so windows, sheets and chat rows line up. Spacing sticks to a 2/4/6/8/12/16 grid.
+public enum MeepleMetrics {
+    /// Window and pane title bars (chat header, Activity Log, Team Feed, Team Activity).
+    public static let headerHeight: CGFloat = 52
+    /// Inside every sheet (New Bot, Edit Bot, routines, groups, connectors).
+    public static let sheetInsets = EdgeInsets(top: 16, leading: 22, bottom: 16, trailing: 22)
+    /// Text inside a chat bubble.
+    public static let bubbleH: CGFloat = 12
+    public static let bubbleV: CGFloat = 8
+    public static let bubbleRadius: CGFloat = 16
+    /// Cards (approval, notice, composer, mention list).
+    public static let cardRadius: CGFloat = 12
+    /// Small controls and fields.
+    public static let controlRadius: CGFloat = 8
+}
+
 /// A 1pt line in the hairline color.
 public struct Hairline: View {
     var vertical = false

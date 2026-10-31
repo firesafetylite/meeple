@@ -34,7 +34,7 @@ struct ActivityLogView: View {
                     .disabled(log.entries.isEmpty)
             }
             .padding(.horizontal, 18)
-            .frame(height: 52)
+            .frame(height: MeepleMetrics.headerHeight)
             Hairline()
             if shown.isEmpty {
                 Text(log.entries.isEmpty ? "Nothing yet. Tool runs, approvals and messages between bots show up here."
@@ -75,7 +75,7 @@ struct ActivityLogView: View {
                     Text(title(e)).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                     Text(e.result)
                         .font(.system(size: 10.5, weight: .medium))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(highlight(e) ? MeepleTheme.pastel.opacity(0.35) : MeepleTheme.field))
                 }
                 if !e.summary.isEmpty {
@@ -89,7 +89,7 @@ struct ActivityLogView: View {
             Spacer(minLength: 8)
             Text(Self.time.string(from: e.date)).font(.system(size: 11)).foregroundStyle(MeepleTheme.muted).monospacedDigit()
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
         .padding(.horizontal, 4)
     }
 

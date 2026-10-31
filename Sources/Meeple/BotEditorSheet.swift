@@ -33,7 +33,7 @@ struct BotEditorSheet: View {
                         primaryDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                         onCancel: { dismiss() }, onPrimary: save)
         }
-        .padding(EdgeInsets(top: 16, leading: 22, bottom: 14, trailing: 22))
+        .padding(MeepleMetrics.sheetInsets)
         .frame(width: 420)
         .frame(minHeight: 360, idealHeight: 620, maxHeight: 720)
         .background(MeepleTheme.window)

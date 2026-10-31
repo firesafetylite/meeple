@@ -29,7 +29,7 @@ public struct MemoryPane: View {
             addRow
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.red)
+                    .font(.callout).foregroundStyle(MeepleTheme.danger)
                     .transition(.opacity)
             }
             if memory.notes.isEmpty {
@@ -41,7 +41,9 @@ public struct MemoryPane: View {
                         TextField("Search \(memory.notes.count) notes", text: $query)
                             .textFieldStyle(.plain)
                         if !query.isEmpty {
-                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill").frame(width: 20, height: 20).contentShape(Rectangle())
+                            }
                                 .buttonStyle(.plain).foregroundStyle(MeepleTheme.muted)
                         }
                     }
@@ -71,7 +73,7 @@ public struct MemoryPane: View {
     }
 
     private var meter: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("\(memory.notes.count) \(memory.notes.count == 1 ? "note" : "notes")").font(.system(size: 13, weight: .semibold))
                 Spacer()

@@ -33,7 +33,7 @@ struct TeamFeedView: View {
             Text("Team Feed")
                 .font(.system(size: 14, weight: .semibold))
                 .padding(.horizontal, 18)
-                .frame(height: 52, alignment: .leading)
+                .frame(height: MeepleMetrics.headerHeight, alignment: .leading)
             Hairline()
             if threads.isEmpty {
                 Text("No conversations between bots yet. Give a bot allowed teammates in its edit sheet.")
@@ -106,7 +106,7 @@ private struct ThreadRow: View {
                 .font(.system(size: 15))
                 .foregroundStyle(MeepleTheme.muted)
                 .frame(width: 26, height: 26)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(FeedText.summary(thread))
                     .font(.system(size: 14, weight: .medium))
                     .lineLimit(2)
@@ -160,7 +160,7 @@ private struct ConversationView: View {
                 Spacer()
             }
             .padding(.horizontal, 18)
-            .frame(height: 52)
+            .frame(height: MeepleMetrics.headerHeight)
             Hairline()
             ScrollViewReader { proxy in
             ScrollView {
@@ -197,7 +197,7 @@ private struct FeedBubble: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
         } else {
-            VStack(alignment: fromStarter ? .trailing : .leading, spacing: 3) {
+            VStack(alignment: fromStarter ? .trailing : .leading, spacing: 4) {
                 if showName {
                     Text(message.fromName)
                         .font(.system(size: 11.5, weight: .medium))
@@ -208,10 +208,10 @@ private struct FeedBubble: View {
                     if fromStarter { Spacer(minLength: 50) }
                     MarkdownText(message.text, color: fromStarter ? MeepleTheme.onAccent : MeepleTheme.text,
                                  codeBackground: (fromStarter ? MeepleTheme.onAccent : MeepleTheme.text).opacity(0.1))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 18).fill(fromStarter ? MeepleTheme.accent : MeepleTheme.bubble))
-                        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(fromStarter ? Color.clear : MeepleTheme.hairline))
+                        .padding(.horizontal, MeepleMetrics.bubbleH)
+                        .padding(.vertical, MeepleMetrics.bubbleV)
+                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(fromStarter ? MeepleTheme.accent : MeepleTheme.bubble))
+                        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).strokeBorder(fromStarter ? Color.clear : MeepleTheme.hairline))
                         .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: fromStarter ? .trailing : .leading)
                     if !fromStarter { Spacer(minLength: 50) }
                 }

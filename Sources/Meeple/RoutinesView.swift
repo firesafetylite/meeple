@@ -12,7 +12,7 @@ struct RoutinesView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Routines").font(.system(size: 15, weight: .semibold)).foregroundStyle(MeepleTheme.text)
+                    Text("Routines").font(.system(size: 14, weight: .semibold)).foregroundStyle(MeepleTheme.text)
                     Text("Prompts a bot runs on a schedule. Risky tools still ask you first.")
                         .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
                 }
@@ -75,17 +75,17 @@ private struct RoutineRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if let bot { BotAvatar(bot: bot, size: 26, awake: nil) }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(routine.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(MeepleTheme.text)
                     Text("· \(bot?.name ?? "Missing bot")").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
                     if running {
                         Text("Running").font(.system(size: 10.5, weight: .medium)).foregroundStyle(MeepleTheme.onPastel)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Capsule().fill(MeepleTheme.pastel))
                     } else if !routine.enabled {
                         Text("Paused").font(.system(size: 10.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Capsule().stroke(MeepleTheme.hairline))
                     }
                 }
@@ -185,7 +185,7 @@ struct RoutineEditorSheet: View {
                                 Button(Self.dayLetter(d)) { if on { weekdays.remove(d) } else { weekdays.insert(d) } }
                                     .buttonStyle(.plain)
                                     .font(.system(size: 11.5, weight: .medium))
-                                    .frame(width: 26, height: 22)
+                                    .frame(width: 28, height: 24)
                                     .foregroundStyle(on ? MeepleTheme.onPastel : MeepleTheme.text)
                                     .background(RoundedRectangle(cornerRadius: 6).fill(on ? MeepleTheme.pastel : MeepleTheme.selection))
                             }
@@ -212,7 +212,7 @@ struct RoutineEditorSheet: View {
             SheetFooter(primaryTitle: existing == nil ? "Create" : "Save", primaryDisabled: !canSave,
                         onCancel: { dismiss() }, onPrimary: save)
         }
-        .padding(EdgeInsets(top: 16, leading: 20, bottom: 14, trailing: 20))
+        .padding(MeepleMetrics.sheetInsets)
         .frame(width: 440)
         .background(MeepleTheme.window)
         .onAppear(perform: load)

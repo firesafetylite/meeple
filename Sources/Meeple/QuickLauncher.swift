@@ -334,7 +334,7 @@ struct QuickLauncherView: View {
                                 Spacer()
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 7)
+                            .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius)
                                 .fill(i == state.index ? MeepleTheme.selection : .clear))
                             .overlay(alignment: .leading) {
                                 if i == state.index {
@@ -412,7 +412,7 @@ struct QuickLauncherView: View {
     private func hint(_ key: String, _ what: String) -> some View {
         HStack(spacing: 4) {
             Text(key).foregroundStyle(MeepleTheme.text)
-                .padding(.horizontal, 5).padding(.vertical, 1)
+                .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).stroke(MeepleTheme.hairline))
             Text(what).foregroundStyle(MeepleTheme.muted)
         }

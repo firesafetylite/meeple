@@ -98,7 +98,7 @@ struct SettingsView: View {
                      ? "Bots can run commands only after you approve each one. With the sandbox on, a command can only change files in that bot's own workspace folder, and can't read Meeple's data or your SSH keys."
                      : "The sandbox is off. Each command still needs your approval, but once approved it runs with all your access: it can change or delete any of your files and use your logins.")
                     .font(.caption)
-                    .foregroundStyle(model.settings.commandSandbox ? Color.secondary : Color.red)
+                    .foregroundStyle(model.settings.commandSandbox ? Color.secondary : MeepleTheme.danger)
             }
             Section("File access") {
                 Toggle("Let bots use files outside their workspace", isOn: Binding(
@@ -123,7 +123,7 @@ struct SettingsView: View {
                      ? "Every bot action that used to need approval now runs on its own, including commands, file writes and connector actions that change things."
                      : "Otherwise each risky action shows a card. Pressing “Always allow” on a card turns approvals off for just that tool, and it shows up below.")
                     .font(.caption)
-                    .foregroundStyle(model.settings.alwaysAllowAll ? Color.red : Color.secondary)
+                    .foregroundStyle(model.settings.alwaysAllowAll ? MeepleTheme.danger : Color.secondary)
                 ForEach(model.settings.alwaysAllow.sorted(), id: \.self) { name in
                     HStack {
                         Text(name).font(.system(size: 12, design: .monospaced))

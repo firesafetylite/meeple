@@ -35,7 +35,7 @@ struct ChatView: View {
         HStack(spacing: 10) {
             BotAvatar(bot: chat.bot, size: 28, awake: chat.isStreaming)
             VStack(alignment: .leading, spacing: 1) {
-                Text(chat.bot.name).font(.system(size: 14, weight: .semibold))
+                Text(chat.bot.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 HStack(spacing: 5) {
                     StatusDot(awake: chat.isStreaming)
                     if !chat.bot.job.isEmpty {
@@ -69,7 +69,7 @@ struct ChatView: View {
             }
         }
         .padding(.horizontal, 18)
-        .frame(height: 52)
+        .frame(height: MeepleMetrics.headerHeight)
     }
 
     private func banner<Trailing: View>(_ icon: String, _ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -305,10 +305,10 @@ struct ChatView: View {
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
         .frame(maxWidth: ChatLayout.columnWidth)
         .padding(.horizontal, 24)
         .padding(.bottom, 18)
@@ -352,7 +352,7 @@ struct MessageBubble: View {
                         Label("Scheduled: \(routine)", systemImage: "clock.arrow.circlepath")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(MeepleTheme.muted)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .padding(.horizontal, 8).padding(.vertical, 2)
                             .background(Capsule().fill(MeepleTheme.pastel.opacity(0.22)))
                     }
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
@@ -360,9 +360,9 @@ struct MessageBubble: View {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quote.botID == nil ? nil : quotedBot) }
                         MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
                                      codeBackground: MeepleTheme.onAccent.opacity(0.12), mentions: mentionNames)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                        .padding(.horizontal, MeepleMetrics.bubbleH)
+                        .padding(.vertical, MeepleMetrics.bubbleV)
+                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(MeepleTheme.accent))
                     }
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
@@ -397,9 +397,9 @@ struct MessageBubble: View {
                         }
                     }
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
+                .padding(.horizontal, MeepleMetrics.bubbleH)
+                .padding(.vertical, MeepleMetrics.bubbleV)
+                .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(MeepleTheme.bubble))
                 if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
               }
               .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply)
@@ -488,7 +488,7 @@ struct ToolGroupRow: View {
                 }
                 .buttonStyle(.plain)
                 if open {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         ForEach(steps) { stepRow($0) }
                     }
                     .padding(.leading, 17)
@@ -595,7 +595,7 @@ struct ApprovalCard: View {
 
     private var pendingCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: "lock")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(MeepleTheme.pastel)
@@ -613,7 +613,11 @@ struct ApprovalCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
             HStack(spacing: 6) {
-                Button(expanded ? "Less" : "Details") { expanded.toggle() }
+                Button { expanded.toggle() } label: {
+                    Text(expanded ? "Less" : "Details")
+                        .frame(height: 24)
+                        .contentShape(Rectangle())
+                }
                     .buttonStyle(.plain)
                     .font(.system(size: 11.5))
                     .foregroundStyle(MeepleTheme.muted)
@@ -744,7 +748,7 @@ struct NoticeRow: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
             .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
@@ -775,10 +779,10 @@ struct BotMessageRow: View {
                     .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(MeepleTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }
 

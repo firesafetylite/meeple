@@ -13,7 +13,7 @@ struct TeamActivityPanel: View {
         let recent = Array(router.log.suffix(60).reversed())
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Team Activity").font(.system(size: 13, weight: .semibold))
+                Text("Team Activity").font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: { Text("See All") }
                     .buttonStyle(MeepleQuietButtonStyle())
@@ -23,7 +23,7 @@ struct TeamActivityPanel: View {
                     .help("Hide Team Activity (⌥⌘T, or the button at the top right of a chat, brings it back)")
             }
             .padding(.horizontal, 16)
-            .frame(height: 52)
+            .frame(height: MeepleMetrics.headerHeight)
             Hairline()
             if recent.isEmpty {
                 Text("No messages between bots yet.")

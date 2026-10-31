@@ -110,7 +110,7 @@ public struct BotSettingsView: View {
                 SheetFooter(onDelete: tab == .general ? { requestDelete() } : nil,
                             onCancel: { dismiss() }, onPrimary: done)
             }
-            .padding(EdgeInsets(top: 16, leading: 22, bottom: 14, trailing: 22))
+            .padding(MeepleMetrics.sheetInsets)
             .frame(width: tab == .general ? 420 : 480)
             .frame(minHeight: tab == .general ? 560 : 520, idealHeight: 600)
             .background(MeepleTheme.window)
