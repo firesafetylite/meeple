@@ -7,10 +7,12 @@ final class MeepleIconTests: XCTestCase {
         XCTAssertEqual(MeepleIcon.migrate("meeple:nope:pills"), .default)
         XCTAssertEqual(MeepleIcon.migrate("sparkles"), MeepleIcon.migrate("sparkles"))
         XCTAssertNotEqual(MeepleIcon.migrate("sparkles").body, MeepleIcon.migrate("brain").body)
-        XCTAssertEqual(MeepleIcon.default, MeepleIcon(body: .flower, eyes: .pills))
-        // First-set shapes map to the new blobs, keeping the eyes.
-        XCTAssertEqual(MeepleIcon.migrate("meeple:triangle:wink"), MeepleIcon(body: .blob, eyes: .wink))
-        XCTAssertEqual(MeepleIcon.migrate("meeple:drop:dots").body, .cloud)
+        XCTAssertEqual(MeepleIcon.default, MeepleIcon(body: .round, eyes: .pills))
+        // First-set shapes come back as their head of the same name, or the closest one, keeping the eyes.
+        XCTAssertEqual(MeepleIcon.migrate("meeple:triangle:wink"), MeepleIcon(body: .triangle, eyes: .wink))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:drop:dots").body, .drop)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:tall:dots").body, .egg)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:flower:pills").body, .flower)   // saved bots keep their shape
         let ghost = MeepleIcon(body: .ghost, eyes: .wink)
         XCTAssertEqual(MeepleIcon.migrate(ghost.string), ghost)
 
@@ -21,6 +23,18 @@ final class MeepleIconTests: XCTestCase {
         XCTAssertEqual(bot.icon, MeepleIcon.migrate("brain.head.profile").string)
         XCTAssertEqual(bot.colorHex, "#FF9500")   // saved color kept as is
         XCTAssertEqual(BotPalette.tint(for: bot.colorHex), "#F7BE9A")
+    }
+
+    func testHeadShapesAreVariedAndStablePerBot() {
+        XCTAssertGreaterThanOrEqual(Set(MeepleIcon.Body.allCases).count, 8)
+        let id = UUID().uuidString
+        XCTAssertEqual(MeepleIcon.body(forID: id), MeepleIcon.body(forID: id))
+        let spread = Set((0..<200).map { MeepleIcon.body(forID: "bot-\($0)") })
+        XCTAssertGreaterThanOrEqual(spread.count, 8)
+        // New bots walk through every shape before repeating.
+        let firstRound = (0..<MeepleIcon.Body.allCases.count).map { MeepleIcon.suggested(index: $0).body }
+        XCTAssertEqual(Set(firstRound).count, MeepleIcon.Body.allCases.count)
+        XCTAssertEqual(MeepleIcon.suggested(index: 3), MeepleIcon.suggested(index: 3))
     }
 
     func testOldPaletteMapsToTints() {

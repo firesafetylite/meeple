@@ -85,7 +85,7 @@ public struct SwitchRow: View {
     }
 }
 
-/// The six blobs; the chosen one gets a lavender ring.
+/// The head shapes in two rows; the chosen one gets a lavender ring.
 public struct MeepleIconPicker: View {
     @Binding var icon: String
     let colorHex: String
@@ -96,7 +96,7 @@ public struct MeepleIconPicker: View {
     private var current: MeepleIcon { MeepleIcon.migrate(icon) }
 
     public var body: some View {
-        HStack(spacing: 2) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 2), count: 6), spacing: 2) {
             ForEach(MeepleIcon.Body.allCases, id: \.self) { b in
                 let selected = b == current.body
                 Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {

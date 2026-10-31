@@ -3,7 +3,7 @@ import XCTest
 @testable import MeepleCore
 
 final class GazeTests: XCTestCase {
-    let bodies: [MeepleIcon.Body] = [.flower, .blob, .cloud, .star, .ghost, .bean]
+    let bodies = MeepleIcon.Body.allCases
 
     func testSameSeedSameMotionDifferentSeedDiffers() {
         for body in bodies {

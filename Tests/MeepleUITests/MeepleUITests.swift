@@ -14,43 +14,119 @@ final class MeepleUITests: XCTestCase {
         XCTAssertNil(BotSettingsEntry.botsMenuSettings(nil).request)
     }
 
-    func testEveryBodyHasAShapeInsideTheBox() {
+    func testEveryHeadHasAShapeInsideTheBox() {
+        XCTAssertGreaterThanOrEqual(MeepleIcon.Body.allCases.count, 8)
         for b in MeepleIcon.Body.allCases {
-            let r = MeepleGeometry.body(b).boundingRect
+            let path = MeepleGeometry.body(b)
+            XCTAssertFalse(path.isEmpty, "\(b)")
+            let r = path.boundingRect
             XCTAssertFalse(r.isEmpty, "\(b)")
             XCTAssertTrue(CGRect(x: -1, y: -1, width: 50, height: 50).contains(r), "\(b) \(r)")
+            XCTAssertFalse(MeepleGeometry.eyes(b, open: 1).isEmpty, "\(b)")
+            XCTAssertFalse(MeepleGeometry.eyes(b, open: 0).isEmpty, "\(b) closed eyes still draw a line")
+        }
+        // The shapes really differ from each other.
+        let outlines = Set(MeepleIcon.Body.allCases.map { MeepleGeometry.body($0).description })
+        XCTAssertEqual(outlines.count, MeepleIcon.Body.allCases.count)
+    }
+
+    /// The face stays on the head even at the far ends of looking around.
+    func testFaceStaysOnTheHeadWhileLooking() {
+        for b in MeepleIcon.Body.allCases {
+            let head = MeepleGeometry.body(b)
+            let room = MeepleGeometry.face(b).room
+            for f in MeepleGeometry.faceParts(b) { for dx in [-1.0, 0, 1] { for dy in [-1.0, 0, 1] {
+                let r = f.offsetBy(dx: dx * MeepleGeometry.maxLook.width * room, dy: dy * MeepleGeometry.maxLook.height * room)
+                for pt in [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)] {
+                    XCTAssertTrue(head.contains(pt), "\(b) face leaves the head at \(pt) (look \(dx),\(dy))")
+                }
+            } } }
         }
     }
 
-    /// Writes preview PNGs to /tmp/meeple-renders (icon grid only; panes need a window).
-    func testRenderIconGrid() throws {
-        let dir = URL(fileURLWithPath: "/tmp/meeple-renders")
+    func testBlinkClosesTheLids() {
+        for b in MeepleIcon.Body.allCases {
+            XCTAssertLessThan(MeepleGeometry.eyes(b, open: 0).boundingRect.height, abs(MeepleGeometry.face(b).tilt) + 0.01, "\(b)")
+            XCTAssertGreaterThan(MeepleGeometry.eyes(b, open: 1).boundingRect.height, 1.5, "\(b)")
+        }
+    }
+
+    static func png(_ view: some View, scale: CGFloat = 2) throws -> Data {
+        let r = ImageRenderer(content: view)
+        r.scale = scale
+        let cg = try XCTUnwrap(r.cgImage)
+        return try XCTUnwrap(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
+    }
+
+    /// Writes contact sheets of every head (36pt and 128pt, each palette color) and the mascot to /tmp/meeple-faces.
+    func testRenderFaceSheets() throws {
+        let dir = URL(fileURLWithPath: "/tmp/meeple-faces")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bodies = MeepleIcon.Body.allCases
         let colors = BotPalette.colors
-        for (scheme, bg) in [("dark", Color(white: 0.13)), ("light", Color(white: 0.97))] {
-            let grid = VStack(spacing: 10) {
-                ForEach(Array(colors.enumerated()), id: \.offset) { _, hex in
-                    HStack(spacing: 10) {
-                        ForEach(MeepleIcon.Body.allCases, id: \.self) { body in
-                            MeepleIconView(icon: MeepleIcon(body: body), color: Color(hex: hex))
-                                .frame(width: 64, height: 64)
+        for (scheme, bg, cs) in [("dark", Color(white: 0.13), ColorScheme.dark), ("light", Color(white: 0.97), ColorScheme.light)] {
+            let small = VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(colors.enumerated()), id: \.offset) { i, hex in
+                    HStack(spacing: 8) {
+                        ForEach(Array(bodies.enumerated()), id: \.offset) { j, body in
+                            BotAvatar(colorHex: hex, icon: MeepleIcon(body: body).string, size: 36)
+                        }
+                    }
+                }
+            }.padding(16).background(bg).environment(\.colorScheme, cs)
+            try Self.png(small).write(to: dir.appendingPathComponent("sheet-36-\(scheme).png"))
+        }
+        let big = VStack(spacing: 14) {
+            ForEach(0..<3, id: \.self) { row in
+                HStack(spacing: 14) {
+                    ForEach(0..<4, id: \.self) { col in
+                        let i = row * 4 + col
+                        VStack(spacing: 4) {
+                            BotAvatar(colorHex: colors[(i % (colors.count - 1)) + 1], icon: MeepleIcon(body: bodies[i]).string, size: 128)
+                            Text(bodies[i].label).font(.system(size: 12)).foregroundStyle(.white)
                         }
                     }
                 }
             }
-            .padding(20).background(bg)
-            let r = ImageRenderer(content: grid)
-            r.scale = 2
-            let cg = try XCTUnwrap(r.cgImage)
-            let png = try XCTUnwrap(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
-            try png.write(to: dir.appendingPathComponent("icons-\(scheme).png"))
-        }
-        let hero = ImageRenderer(content: MeepleIconView(icon: .default, color: .white)
-            .frame(width: 200, height: 200).padding(40).background(Color(white: 0.13)))
-        hero.scale = 2
-        let cg = try XCTUnwrap(hero.cgImage)
-        try XCTUnwrap(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
-            .write(to: dir.appendingPathComponent("default-icon.png"))
+        }.padding(20).background(Color(white: 0.13))
+        try Self.png(big, scale: 1).write(to: dir.appendingPathComponent("sheet-128.png"))
+        // Mid-blink and looking around, to check the face moves inside the head.
+        let poses: [(CGSize, CGFloat)] = [(.zero, 1), (.zero, 0.4), (.zero, 0), (CGSize(width: -7, height: -5), 1), (CGSize(width: 7, height: 5), 1)]
+        let motion = VStack(spacing: 8) {
+            ForEach(Array(bodies.enumerated()), id: \.offset) { _, body in
+                HStack(spacing: 8) {
+                    ForEach(Array(poses.enumerated()), id: \.offset) { _, pose in
+                        MeepleIconView(icon: MeepleIcon(body: body), color: Color(hex: "#9CC8F0"), lookOffset: pose.0, eyeOpenness: pose.1)
+                            .frame(width: 64, height: 64)
+                    }
+                }
+            }
+        }.padding(16).background(Color(white: 0.13))
+        try Self.png(motion, scale: 1).write(to: dir.appendingPathComponent("motion.png"))
+        try Self.png(MascotFace(size: 256).padding(40).background(Color(white: 0.13)), scale: 1)
+            .write(to: dir.appendingPathComponent("mascot.png"))
+    }
+
+    /// The app icon: a flat 1024 master plus the two Icon Composer layers (head, face), into /tmp/meeple-faces/icon.
+    /// `Resources/Icon/make-icon.sh` runs this and copies the results into the repo.
+    func testRenderAppIcon() throws {
+        let dir = URL(fileURLWithPath: "/tmp/meeple-faces/icon")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bg = Color(red: 0x26 / 255, green: 0x25 / 255, blue: 0x23 / 255)
+        let head = MascotFace.lavender, ink = MascotFace.ink
+        let span: CGFloat = 700
+        // macOS grid: an 824pt tile inside 1024 with ~185pt continuous corners.
+        let master = ZStack {
+            RoundedRectangle(cornerRadius: 185, style: .continuous).fill(bg).frame(width: 824, height: 824)
+            MeepleIconView(icon: MeepleIcon(body: .round), color: head, faceColor: ink).frame(width: span * 0.82, height: span * 0.82)
+        }.frame(width: 1024, height: 1024)
+        try Self.png(master, scale: 1).write(to: dir.appendingPathComponent("AppIcon-1024.png"))
+        let headLayer = MeepleIconView(icon: MeepleIcon(body: .round), color: head, faceColor: .clear)
+            .frame(width: span, height: span).frame(width: 1024, height: 1024)
+        try Self.png(headLayer, scale: 1).write(to: dir.appendingPathComponent("head.png"))
+        let faceLayer = MeepleIconView(icon: MeepleIcon(body: .round), color: .clear, faceColor: ink)
+            .frame(width: span, height: span).frame(width: 1024, height: 1024)
+        try Self.png(faceLayer, scale: 1).write(to: dir.appendingPathComponent("face.png"))
     }
 }
 

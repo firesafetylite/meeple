@@ -35,6 +35,17 @@ if [ -d "$ICON_SRC" ]; then
   xcrun actool "$ICON_SRC" --compile "$ICON_OUT" --platform macosx --minimum-deployment-target 26.0 \
     --app-icon MeepleGlass --output-partial-info-plist "$ICON_OUT/partial.plist" >/dev/null
   cp "$ICON_OUT/Assets.car" "$ICON_OUT/MeepleGlass.icns" "$APP/Contents/Resources/"
+  # actool's .icns fallback (used before macOS 26) stops at 256px; build a full one (16 to 1024) from the
+  # flat master that Resources/Icon/make-icon.sh renders from the mascot.
+  MASTER="$PWD/Resources/Icon/AppIcon-1024.png"
+  if [ -f "$MASTER" ]; then
+    SET="$ICON_OUT/MeepleGlass.iconset"; mkdir -p "$SET"
+    for s in 16 32 128 256 512; do
+      sips -z $s $s "$MASTER" --out "$SET/icon_${s}x${s}.png" >/dev/null
+      sips -z $((s * 2)) $((s * 2)) "$MASTER" --out "$SET/icon_${s}x${s}@2x.png" >/dev/null
+    done
+    iconutil -c icns -o "$APP/Contents/Resources/MeepleGlass.icns" "$SET"
+  fi
 fi
 ditto Vendor/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$APP/Contents/MacOS/Meeple" | grep -q "@executable_path/../Frameworks"; then

@@ -139,7 +139,7 @@ struct EmptyStateView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            BotAvatar(colorHex: BotPalette.offWhite, icon: MeepleIcon.default.string, size: 52)
+            MascotFace(size: 52)
             Text("Meeple").font(.system(size: 15, weight: .semibold))
             Text("Make a bot, give it a job, and start chatting.")
                 .foregroundStyle(MeepleTheme.muted)

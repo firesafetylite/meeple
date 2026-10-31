@@ -57,7 +57,7 @@ private struct ActivityRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
             if let bot { BotAvatar(bot: bot, size: 24) } else {
-                BotAvatar(colorHex: BotPalette.offWhite, icon: MeepleIcon.default.string, size: 24)
+                MascotFace(size: 24)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {

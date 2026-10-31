@@ -3,11 +3,11 @@
   "groups" : [
     {
       "layers" : [
-        { "image-name" : "eyes.png", "name" : "eyes", "glass" : false },
-        { "image-name" : "flower.png", "name" : "flower", "glass" : true }
+        { "image-name" : "face.png", "name" : "face", "glass" : false },
+        { "image-name" : "head.png", "name" : "head", "glass" : true }
       ],
       "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
-      "translucency" : { "enabled" : true, "value" : 0.4 }
+      "translucency" : { "enabled" : false, "value" : 0.4 }
     }
   ],
   "supported-platforms" : { "squares" : "shared" }

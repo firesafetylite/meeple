@@ -1,31 +1,36 @@
 import Foundation
 
-/// A bot's icon: one of six soft blob shapes (each with its own small face).
+/// A bot's icon: a flat colored head (one of twelve shapes) with a small sleepy face.
 /// Saved in `Bot.icon` as "meeple:<body>:<eyes>". The eyes part is kept so older saved values
-/// round-trip unchanged, but the face now comes from the shape.
+/// round-trip unchanged; the face details come from the head shape.
 public struct MeepleIcon: Equatable, Hashable, Sendable {
-    /// The six mockup blobs (b1 to b6).
+    /// Head shapes. The order is the order new bots get them in; raw values are saved, so never rename one.
     public enum Body: String, CaseIterable, Sendable {
-        case flower, blob, cloud, star, ghost, bean
+        case round, blob, triangle, square, egg, bean, hexagon, cloud, drop, star, flower, ghost
         public var label: String {
             switch self {
-            case .flower: return "Flower"
+            case .round: return "Round"
             case .blob: return "Blob"
-            case .cloud: return "Cloud"
-            case .star: return "Puffy Star"
-            case .ghost: return "Ghost"
+            case .triangle: return "Triangle"
+            case .square: return "Square"
+            case .egg: return "Egg"
             case .bean: return "Bean"
+            case .hexagon: return "Hexagon"
+            case .cloud: return "Cloud"
+            case .drop: return "Drop"
+            case .star: return "Puffy Star"
+            case .flower: return "Flower"
+            case .ghost: return "Ghost"
             }
         }
 
-        /// Shapes from the first icon set, mapped to the closest new blob.
+        /// Shapes from the first icon set that no longer exist, mapped to the closest head.
         public static func legacy(_ raw: String) -> Body? {
             switch raw {
-            case "triangle", "round", "tiny": return .blob
-            case "square", "tall": return .bean
+            case "tiny": return .blob
+            case "tall": return .egg
             case "classic": return .flower
             case "bump": return .star
-            case "drop": return .cloud
             default: return nil
             }
         }
@@ -39,7 +44,7 @@ public struct MeepleIcon: Equatable, Hashable, Sendable {
     public var body: Body
     public var eyes: Eyes
 
-    public init(body: Body = .flower, eyes: Eyes = .pills) {
+    public init(body: Body = .round, eyes: Eyes = .pills) {
         self.body = body
         self.eyes = eyes
     }
@@ -68,7 +73,14 @@ public struct MeepleIcon: Equatable, Hashable, Sendable {
 
     /// A different look per new bot.
     public static func suggested(index: Int) -> MeepleIcon {
-        MeepleIcon(body: Body.allCases[index % Body.allCases.count])
+        MeepleIcon(body: Body.allCases[((index % Body.allCases.count) + Body.allCases.count) % Body.allCases.count])
+    }
+
+    /// A stable head shape for any id (same id, same shape), e.g. for a bot with no saved icon.
+    public static func body(forID id: String) -> Body {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in id.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return Body.allCases[Int(h % UInt64(Body.allCases.count))]
     }
 }
 
