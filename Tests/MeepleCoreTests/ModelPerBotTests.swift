@@ -77,7 +77,7 @@ final class ModelPerBotTests: XCTestCase {
         let c = try app.createBot(name: "Cy", job: "")
         try app.updateBot(id: b.id, name: "Ben", job: "", colorHex: b.colorHex, icon: b.icon, model: "ben-model")
         try app.setBotPaused(c.id, true)
-        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id])
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: .everyone)
         let chat = app.groupChat(for: g.id)!
         chat.send(text: "hello")
         await chat.waitUntilIdle()

@@ -41,18 +41,18 @@ final class GroupChatTests: XCTestCase {
         return app
     }
 
-    func trio(_ app: AppModel) throws -> (GroupChat, GroupChatViewModel) {
+    func trio(_ app: AppModel, mode: GroupReplyMode = .relevant) throws -> (GroupChat, GroupChatViewModel) {
         let a = try app.createBot(name: "Ann", job: "Plans.")
         let b = try app.createBot(name: "Ben", job: "Writes.")
         let c = try app.createBot(name: "Cy", job: "Checks.")
-        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id])
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode)
         return (g, app.groupChat(for: g.id)!)
     }
 
     func testEveryBotAnswersTheUserInOrderAndSeesTheOthers() async throws {
         let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
         let app = makeApp(p)
-        let (_, chat) = try trio(app)
+        let (_, chat) = try trio(app, mode: .everyone)
         chat.send(text: "hello all")
         await chat.waitUntilIdle()
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Ben", "Cy"])
@@ -103,7 +103,7 @@ final class GroupChatTests: XCTestCase {
     func testPassIsNeverShownOrSaved() async throws {
         let p = GroupScriptProvider { name, _ in name == "Ben" ? "PASS" : "Hi from \(name)" }
         let app = makeApp(p)
-        let (g, chat) = try trio(app)
+        let (g, chat) = try trio(app, mode: .everyone)
         chat.send(text: "hey")
         await chat.waitUntilIdle()
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Cy"])
@@ -112,7 +112,7 @@ final class GroupChatTests: XCTestCase {
 
     func testTwoBotsPingingEachOtherStopAtTheTurnLimit() async throws {
         let p = GroupScriptProvider { name, _ in name == "Ann" ? "@Ben ping" : (name == "Ben" ? "@Ann pong" : "PASS") }
-        let (_, chat) = try trio(makeApp(p))
+        let (_, chat) = try trio(makeApp(p), mode: .everyone)
         chat.maxBotTurns = 5
         chat.send(text: "@Ann go")
         await chat.waitUntilIdle()

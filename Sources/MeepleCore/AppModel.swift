@@ -488,20 +488,20 @@ public final class AppModel: ObservableObject {
     }
 
     @discardableResult
-    public func createGroup(name: String, memberIDs: [UUID]) throws -> GroupChat {
+    public func createGroup(name: String, memberIDs: [UUID], replyMode: GroupReplyMode = .relevant) throws -> GroupChat {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = memberIDs.filter { bot($0) != nil }
         guard !trimmed.isEmpty else { throw BotError.invalid("Give the group chat a name.") }
         guard members.count >= 2 else { throw BotError.invalid("Pick at least two bots for a group chat.") }
         guard members.count <= Self.maxGroupMembers else { throw BotError.invalid("A group chat can have up to \(Self.maxGroupMembers) bots.") }
-        let group = GroupChat(name: String(trimmed.prefix(Self.maxNameLength)), memberIDs: members)
+        let group = GroupChat(name: String(trimmed.prefix(Self.maxNameLength)), memberIDs: members, replyMode: replyMode)
         groups.append(group)
         try storage.saveGroups(groups)
         selectGroup(group.id)
         return group
     }
 
-    public func updateGroup(id: UUID, name: String, memberIDs: [UUID]) throws {
+    public func updateGroup(id: UUID, name: String, memberIDs: [UUID], replyMode: GroupReplyMode? = nil) throws {
         guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = memberIDs.filter { bot($0) != nil }
@@ -509,6 +509,7 @@ public final class AppModel: ObservableObject {
         guard members.count >= 2 else { throw BotError.invalid("Pick at least two bots for a group chat.") }
         groups[i].name = String(trimmed.prefix(Self.maxNameLength))
         groups[i].memberIDs = members
+        if let replyMode { groups[i].replyMode = replyMode }
         try storage.saveGroups(groups)
         groupChats[id]?.update(groups[i])
     }

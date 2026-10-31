@@ -243,6 +243,7 @@ struct GroupEditorSheet: View {
 
     @State private var name = ""
     @State private var picked: Set<UUID> = []
+    @State private var replyMode: GroupReplyMode = .relevant
     @State private var error: String?
     @State private var confirmingDelete = false
 
@@ -286,6 +287,20 @@ struct GroupEditorSheet: View {
                 }
             }
             .frame(minHeight: 120, maxHeight: 300)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Bots reply").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                Picker("Bots reply", selection: $replyMode) {
+                    Text("Only when relevant").tag(GroupReplyMode.relevant)
+                    Text("Every bot").tag(GroupReplyMode.everyone)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(replyMode == .relevant
+                     ? "The bot you name, or the one the message is for, answers. Say \"everyone\" to hear from all."
+                     : "Every bot answers each message in turn.")
+                    .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if model.bots.count < 2 {
                 Text("Make at least two bots first.").foregroundStyle(MeepleTheme.muted).font(.callout)
             }
@@ -316,6 +331,7 @@ struct GroupEditorSheet: View {
             if let id = editingID, let g = model.groups.first(where: { $0.id == id }) {
                 name = g.name
                 picked = Set(g.memberIDs)
+                replyMode = g.replyMode
             }
         }
     }
@@ -323,9 +339,9 @@ struct GroupEditorSheet: View {
     private func save() {
         let ordered = model.bots.map(\.id).filter(picked.contains)
         do {
-            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered) }
+            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered, replyMode: replyMode) }
             else {
-                try model.createGroup(name: name, memberIDs: ordered)
+                try model.createGroup(name: name, memberIDs: ordered, replyMode: replyMode)
             }
             dismiss()
         } catch {

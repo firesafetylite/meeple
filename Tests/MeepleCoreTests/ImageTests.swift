@@ -120,7 +120,7 @@ final class ImageTests: XCTestCase {
         let host = AppModel(storage: app.storage, secrets: InMemorySecretStore()) { _, _ in p }
         let a = try host.createBot(name: "Ann", job: "")
         let b = try host.createBot(name: "Ben", job: "")
-        let g = try host.createGroup(name: "Crew", memberIDs: [a.id, b.id])
+        let g = try host.createGroup(name: "Crew", memberIDs: [a.id, b.id], replyMode: .everyone)
         let chat = host.groupChat(for: g.id)!
         XCTAssertNil(chat.attachImage(data: png(40, 40)))
         chat.send(text: "look")
@@ -395,7 +395,7 @@ final class GroupUnreadAndOnlineTests: XCTestCase {
         let vm = app.groupChat(for: g.id)!
         var seen = Set<UUID>()
         let cancel = app.$groupTypingBots.sink { seen.formUnion($0) }
-        vm.send(text: "hello")
+        vm.send(text: "hello everyone")
         await vm.waitUntilIdle()
         cancel.cancel()
         XCTAssertEqual(seen.count, 2)

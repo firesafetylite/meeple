@@ -92,7 +92,37 @@ public struct SwitchRow: View {
     }
 }
 
-/// The nine head shapes in a 3x3 grid; the chosen one gets a lavender ring.
+/// Shared cell size and spacing for the Icon and Color pickers, so both rows sit on one column grid.
+public enum PickerGrid {
+    public static let cell: CGFloat = 30
+    public static let gap: CGFloat = 6
+    public static let columns = 7
+    /// Width of a full row: 7 * 30 + 6 * 6 = 246pt.
+    public static var width: CGFloat { CGFloat(columns) * cell + CGFloat(columns - 1) * gap }
+}
+
+/// Lays out views in fixed cells, `PickerGrid.columns` per row, left-aligned (nothing stretches).
+struct FixedCellGrid<Item: Hashable, Cell: View>: View {
+    let items: [Item]
+    let cell: (Item) -> Cell
+    init(items: [Item], @ViewBuilder cell: @escaping (Item) -> Cell) {
+        self.items = items
+        self.cell = cell
+    }
+    var body: some View {
+        let rows = stride(from: 0, to: items.count, by: PickerGrid.columns).map { Array(items[$0..<min($0 + PickerGrid.columns, items.count)]) }
+        VStack(alignment: .leading, spacing: PickerGrid.gap) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: PickerGrid.gap) {
+                    ForEach(row, id: \.self) { item in cell(item).frame(width: PickerGrid.cell, height: PickerGrid.cell) }
+                }
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// The nine head shapes on the shared picker grid; the chosen one gets a lavender ring.
 public struct MeepleIconPicker: View {
     @Binding var icon: String
     let colorHex: String
@@ -101,26 +131,21 @@ public struct MeepleIconPicker: View {
         self.colorHex = colorHex
     }
     private var current: MeepleIcon { MeepleIcon.migrate(icon) }
-    /// Tile size and gap; the grid is 3 * 36 + 2 * 8 = 124pt wide.
-    public static let tile: CGFloat = 36
-    public static let gap: CGFloat = 8
+    public static var tile: CGFloat { PickerGrid.cell }
 
     public var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.tile), spacing: Self.gap), count: 3),
-                  alignment: .leading, spacing: Self.gap) {
-            ForEach(MeepleIcon.Body.allCases, id: \.self) { b in
-                let selected = b == current.body
-                Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {
-                    BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 26)
-                        .frame(width: Self.tile, height: Self.tile)
-                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(selected ? MeepleTheme.selection : .clear))
-                        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(b.label)
-                .accessibilityLabel(b.label)
+        FixedCellGrid(items: MeepleIcon.Body.allCases) { b in
+            let selected = b == current.body
+            Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {
+                BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 24)
+                    .frame(width: PickerGrid.cell, height: PickerGrid.cell)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(selected ? MeepleTheme.selection : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help(b.label)
+            .accessibilityLabel(b.label)
         }
     }
 }
@@ -129,31 +154,35 @@ public struct MeepleIconPicker: View {
 public struct TintPicker: View {
     @Binding var colorHex: String
     public init(colorHex: Binding<String>) { _colorHex = colorHex }
-    /// Height of one swatch including its selection ring (18 + 2 * 3.5).
-    public static let swatch: CGFloat = 25
+    public static var swatch: CGFloat { PickerGrid.cell }
 
     @StateObject private var panel = ColorPanelBridge()
     private var customSelected: Bool { BotPalette.isCustom(colorHex) }
 
     public var body: some View {
         let current = BotPalette.tint(for: colorHex)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 29), spacing: 4)], alignment: .leading, spacing: 4) {
-            ForEach(Array(BotPalette.colors.enumerated()), id: \.offset) { i, hex in
+        // Index -1 is the custom swatch at the end.
+        FixedCellGrid(items: Array(BotPalette.colors.indices) + [-1]) { i in
+            if i < 0 { customSwatch } else {
+                let hex = BotPalette.colors[i]
                 Button { colorHex = hex } label: {
-                    Circle().fill(Color(hex: hex))
-                        .overlay(Circle().strokeBorder(MeepleTheme.hairline))
-                        .frame(width: 18, height: 18)
-                        .padding(3.5)
-                        .overlay(Circle().strokeBorder(!customSelected && hex == current ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
-                        .contentShape(Circle())
+                    swatch(fill: AnyShapeStyle(Color(hex: hex)), selected: !customSelected && hex == current)
                 }
                 .buttonStyle(.plain)
                 .help(BotPalette.names[i])
                 .accessibilityLabel(BotPalette.names[i])
             }
-            customSwatch
         }
         .onDisappear { panel.close() }
+    }
+
+    private func swatch(fill: AnyShapeStyle, selected: Bool) -> some View {
+        Circle().fill(fill)
+            .overlay(Circle().strokeBorder(MeepleTheme.hairline))
+            .frame(width: 20, height: 20)
+            .frame(width: PickerGrid.cell, height: PickerGrid.cell)
+            .overlay(Circle().strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5).padding(1))
+            .contentShape(Circle())
     }
 
     /// A rainbow swatch (or the chosen color); clicking opens the system color panel.
@@ -164,14 +193,9 @@ public struct TintPicker: View {
                 if let hex = color.hexString, let saved = BotPalette.custom(hex) { colorHex = saved }
             }
         } label: {
-            Circle()
-                .fill(picked.map { AnyShapeStyle(Color(hex: $0)) }
-                      ?? AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red], center: .center)))
-                .overlay(Circle().strokeBorder(MeepleTheme.hairline))
-                .frame(width: 18, height: 18)
-                .padding(3.5)
-                .overlay(Circle().strokeBorder(customSelected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
-                .contentShape(Circle())
+            swatch(fill: picked.map { AnyShapeStyle(Color(hex: $0)) }
+                   ?? AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red], center: .center)),
+                   selected: customSelected)
         }
         .buttonStyle(.plain)
         .help("Custom color…")
@@ -261,7 +285,7 @@ public struct BotGeneralForm<Extra: View>: View {
             }
             FormGroup {
                 FormRow("Icon", leading: true, firstLineHeight: MeepleIconPicker.tile) {
-                    MeepleIconPicker(icon: $icon, colorHex: colorHex).fixedSize()
+                    MeepleIconPicker(icon: $icon, colorHex: colorHex)
                 }
                 FormRow("Color", leading: true, firstLineHeight: TintPicker.swatch) { TintPicker(colorHex: $colorHex) }
             }
