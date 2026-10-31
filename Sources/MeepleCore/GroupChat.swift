@@ -7,12 +7,26 @@ public struct GroupChat: Codable, Identifiable, Equatable, Sendable {
     public var name: String
     public var memberIDs: [UUID]
     public var createdAt: Date
+    /// A bot wrote here while the user was elsewhere; drives the unread pill in the sidebar.
+    public var hasUnread: Bool
 
-    public init(id: UUID = UUID(), name: String, memberIDs: [UUID], createdAt: Date = Date()) {
+    public init(id: UUID = UUID(), name: String, memberIDs: [UUID], createdAt: Date = Date(), hasUnread: Bool = false) {
         self.id = id
         self.name = name
         self.memberIDs = memberIDs
         self.createdAt = createdAt.roundedToMilliseconds
+        self.hasUnread = hasUnread
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, memberIDs, createdAt, hasUnread }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        memberIDs = try c.decode([UUID].self, forKey: .memberIDs)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        hasUnread = try c.decodeIfPresent(Bool.self, forKey: .hasUnread) ?? false
     }
 }
 
@@ -121,6 +135,15 @@ public protocol GroupHost: AnyObject {
     var groupUsage: UsageMeter { get }
     func groupProvider() -> ChatProvider
     func groupMemoryNotes(for botID: UUID) -> [MemoryNote]
+    /// A bot's message in this group is final (for the unread pill).
+    func groupMessageArrived(_ groupID: UUID)
+    /// Who is writing a reply changed (for the online dots).
+    func groupTypingChanged()
+}
+
+extension GroupHost {
+    public func groupMessageArrived(_ groupID: UUID) {}
+    public func groupTypingChanged() {}
 }
 
 /// One group chat that is open or running. The user writes; every member bot answers in turn, sees
@@ -132,7 +155,7 @@ public final class GroupChatViewModel: ObservableObject {
     @Published public private(set) var messages: [GroupMessage]
     @Published public var draft = ""
     /// Bots that are writing a reply right now.
-    @Published public private(set) var typing: [UUID] = []
+    @Published public private(set) var typing: [UUID] = [] { didSet { host?.groupTypingChanged() } }
     @Published public private(set) var isRunning = false
     @Published public private(set) var lastError: String?
     /// The message the one being written replies to.
@@ -385,5 +408,6 @@ public final class GroupChatViewModel: ObservableObject {
     private func persist(_ message: GroupMessage) {
         do { try storage.appendGroupMessage(message, groupID: group.id) }
         catch { lastError = "Couldn't save the group chat: \(error.localizedDescription)" }
+        if message.senderBotID != nil, !message.isError { host?.groupMessageArrived(group.id) }
     }
 }

@@ -38,6 +38,8 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var selectedGroupID: UUID?
     private var groupChats: [UUID: GroupChatViewModel] = [:]
     var groupPostTimes: [UUID: [Date]] = [:]
+    /// Bots writing a reply in any group chat right now (the sidebar shows them online).
+    @Published public private(set) var groupTypingBots: Set<UUID> = []
     @Published public private(set) var settings: AppSettings
     @Published public private(set) var hasAPIKey = false
     @Published public var errorMessage: String?
@@ -206,6 +208,7 @@ public final class AppModel: ObservableObject {
             bot.hasUnread = false
             try? save(bot)
         }
+        if active, let id = selectedGroupID { setGroupUnread(id, false) }
         refreshActivity()
     }
 
@@ -294,7 +297,7 @@ public final class AppModel: ObservableObject {
         for vm in chats.values {
             if vm.isWaitingForApproval { next.waitingForApproval += 1 } else if vm.isStreaming { next.working += 1 }
         }
-        next.unread = bots.filter(\.hasUnread).count
+        next.unread = bots.filter(\.hasUnread).count + groups.filter(\.hasUnread).count
         next.paused = isPaused
         next.asleep = isAsleep
         if next != activity { activity = next }
@@ -425,6 +428,15 @@ public final class AppModel: ObservableObject {
     public func selectGroup(_ id: UUID?) {
         guard id == nil || groups.contains(where: { $0.id == id }) else { return }
         selectedGroupID = id
+        if let id { setGroupUnread(id, false) }
+    }
+
+    func setGroupUnread(_ id: UUID, _ unread: Bool) {
+        guard let i = groups.firstIndex(where: { $0.id == id }), groups[i].hasUnread != unread else { return }
+        groups[i].hasUnread = unread
+        try? storage.saveGroups(groups)
+        groupChats[id]?.update(groups[i])
+        refreshActivity()
     }
 
     /// A bot that was deleted leaves its groups; a group left with one bot is removed.
@@ -561,6 +573,15 @@ extension AppModel {
 }
 
 extension AppModel: GroupHost {
+    public func groupMessageArrived(_ groupID: UUID) {
+        if groupID != selectedGroupID || !isUIActive { setGroupUnread(groupID, true) }
+    }
+
+    public func groupTypingChanged() {
+        let now = Set(groupChats.values.flatMap(\.typing))
+        if now != groupTypingBots { groupTypingBots = now }
+    }
+
     public var groupBots: [Bot] { bots }
     public var groupIsPaused: Bool { isPaused }
     public var groupIsAsleep: Bool { isAsleep }

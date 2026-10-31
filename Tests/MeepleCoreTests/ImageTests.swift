@@ -344,3 +344,61 @@ final class PostToGroupTests: XCTestCase {
         XCTAssertEqual(app.groupChat(for: g.id)!.messages.count, GroupChatViewModel.postsPerHour)
     }
 }
+
+@MainActor
+final class GroupUnreadAndOnlineTests: XCTestCase {
+    var root: URL!
+    override func setUp() async throws { root = try makeTempRoot() }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    private func makeApp() throws -> (AppModel, Bot, GroupChat) {
+        let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        let a = try app.createBot(name: "Ann", job: "")
+        let b = try app.createBot(name: "Ben", job: "")
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id])
+        app.setPresence(windowVisible: true, appActive: true)
+        return (app, a, g)
+    }
+
+    func testNewBotMessageInAnotherChatMarksTheGroupUnreadUntilOpened() async throws {
+        let (app, a, g) = try makeApp()
+        app.selectGroup(nil)
+        _ = app.teamPost(from: a.id, toGroup: "Crew", text: "news")
+        XCTAssertTrue(app.groups.first { $0.id == g.id }!.hasUnread)
+        XCTAssertTrue(app.storage.loadGroups().first { $0.id == g.id }!.hasUnread)
+        XCTAssertEqual(app.activity.unread, 1)
+        app.selectGroup(g.id)
+        XCTAssertFalse(app.groups.first { $0.id == g.id }!.hasUnread)
+        XCTAssertFalse(app.storage.loadGroups().first { $0.id == g.id }!.hasUnread)
+    }
+
+    func testMessageInTheOpenGroupIsNotUnread() async throws {
+        let (app, a, g) = try makeApp()
+        app.selectGroup(g.id)
+        _ = app.teamPost(from: a.id, toGroup: "Crew", text: "news")
+        XCTAssertFalse(app.groups.first { $0.id == g.id }!.hasUnread)
+        // But if the window isn't in front, it still counts.
+        app.setPresence(windowVisible: true, appActive: false)
+        _ = app.teamPost(from: a.id, toGroup: "Crew", text: "more news")
+        XCTAssertTrue(app.groups.first { $0.id == g.id }!.hasUnread)
+    }
+
+    func testOldGroupFilesWithoutTheFlagStillLoad() throws {
+        let json = #"{"id":"11111111-1111-1111-1111-111111111111","name":"Old","memberIDs":[],"createdAt":788918400}"#
+        let g = try JSONDecoder().decode(GroupChat.self, from: Data(json.utf8))
+        XCTAssertFalse(g.hasUnread)
+    }
+
+    func testBotsInAGroupReplyShowOnlineInTheSidebarState() async throws {
+        let (app, _, g) = try makeApp()
+        let vm = app.groupChat(for: g.id)!
+        var seen = Set<UUID>()
+        let cancel = app.$groupTypingBots.sink { seen.formUnion($0) }
+        vm.send(text: "hello")
+        await vm.waitUntilIdle()
+        cancel.cancel()
+        XCTAssertEqual(seen.count, 2)
+        XCTAssertTrue(app.groupTypingBots.isEmpty)
+    }
+}

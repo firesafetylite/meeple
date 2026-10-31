@@ -108,10 +108,12 @@ struct SidebarView: View {
 struct LiveBotAvatar: View {
     let bot: Bot
     @ObservedObject var chat: ChatViewModel
+    @EnvironmentObject var model: AppModel
     var body: some View {
-        BotAvatar(bot: bot, size: 36, awake: chat.isStreaming || chat.isWaitingForApproval)
+        let busy = chat.isStreaming || chat.isWaitingForApproval || model.groupTypingBots.contains(bot.id)
+        BotAvatar(bot: bot, size: 36, awake: busy)
             .overlay(alignment: .bottomTrailing) {
-                StatusDot(awake: chat.isStreaming || chat.isWaitingForApproval, size: 9)
+                StatusDot(awake: busy, size: 9)
                     .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 2))
                     .offset(x: 3, y: 3)
             }
@@ -241,6 +243,12 @@ struct GroupRow: View {
                     .lineLimit(1)
                     .foregroundStyle(MeepleTheme.text)
                 Spacer(minLength: 4)
+                if group.hasUnread {
+                    Capsule()
+                        .fill(MeepleTheme.pastel)
+                        .frame(width: 18, height: 10)
+                        .accessibilityLabel("Unread")
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: 54)

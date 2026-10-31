@@ -202,7 +202,9 @@ struct ChatView: View {
                                 } else if message.role == .tool {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
-                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder, quotedBot: chat.bot, mentionNames: model.bots.map(\.name),
+                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder,
+                                                  toolRanAlready: { if case .message(let n)? = items.indices.contains(index + 1) ? items[index + 1] : nil { return n.role == .tool }; return false }(),
+                                                  quotedBot: chat.bot, mentionNames: model.bots.map(\.name),
                                                   onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
                                                   onReply: message.isError ? nil : { chat.startReply(to: message) })
                                 }
@@ -286,10 +288,19 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: ChatMessage
     var imagesFolder: URL?
+    /// A tool result follows, which already says what the tool did.
+    var toolRanAlready = false
     var quotedBot: Bot?
     var mentionNames: [String] = []
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
+
+    /// Tool names when this message is only a tool call (no words), apart from `message_bot`, which has its own rows.
+    private var toolOnlyNames: [String]? {
+        guard message.role == .assistant, message.content.isEmpty, !message.isError,
+              let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty else { return nil }
+        return calls.map(\.name)
+    }
 
     var body: some View {
         if message.role == .user {
@@ -309,6 +320,13 @@ struct MessageBubble: View {
                 }
                 .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
+            }
+        } else if toolOnlyNames != nil {
+            if !toolRanAlready, let names = toolOnlyNames {
+                Label("Using " + names.joined(separator: ", "), systemImage: "wrench.and.screwdriver")
+                    .font(.system(size: 12))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .padding(.leading, 4)
             }
         } else {
             HStack {
@@ -372,16 +390,47 @@ struct ToolResultRow: View {
         if let reply = botReply {
             BotMessageRow(sender: "\(reply.name) replied", text: reply.body, expanded: expanded)
         } else {
-            Label {
-                Text("\(message.toolName ?? "tool"): \(message.content)")
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: failed ? "exclamationmark.circle" : "checkmark.circle")
+                    .font(.system(size: 11))
+                Text(Self.summary(tool: message.toolName, result: message.content))
+                    .lineLimit(expanded ? nil : 2)
                     .textSelection(.enabled)
-                    .lineLimit(expanded ? nil : 4)
-            } icon: {
-                Image(systemName: "gearshape")
             }
             .font(.system(size: 12))
             .foregroundStyle(MeepleTheme.muted)
+            .padding(.leading, 4)
         }
+    }
+
+    private var failed: Bool {
+        let c = message.content
+        return c.hasPrefix("Not posted") || c.hasPrefix("Not run") || c.hasPrefix("Error")
+    }
+
+    /// One short, plain line for a tool's result.
+    static func summary(tool: String?, result: String) -> String {
+        let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch tool {
+        case "post_to_group":
+            if text.hasPrefix("Posted"), let q1 = text.firstIndex(of: "\""),
+               let q2 = text[text.index(after: q1)...].firstIndex(of: "\"") {
+                let group = String(text[text.index(after: q1)..<q2])
+                if let r = text.range(of: "asked "), let end = text.range(of: " to answer") {
+                    return "Posted in \(group) and asked \(text[r.upperBound..<end.lowerBound]) to reply there"
+                }
+                return "Posted in \(group)"
+            }
+            if text.hasPrefix("Not posted: ") { return "Couldn't post: " + text.dropFirst("Not posted: ".count) }
+        case "set_thinking":
+            if let r = text.range(of: "Thinking set to "), let end = text[r.upperBound...].firstIndex(where: { !$0.isLetter }) {
+                return "Thinking set to \(text[r.upperBound..<end]) for this reply"
+            }
+        default: break
+        }
+        let name = (tool ?? "tool").replacingOccurrences(of: "_", with: " ")
+        let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return first.isEmpty ? name : "\(name): \(first)"
     }
 }
 
