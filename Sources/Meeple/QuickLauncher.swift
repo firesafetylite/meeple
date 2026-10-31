@@ -56,7 +56,8 @@ final class QuickLauncherController: NSObject, NSWindowDelegate {
         self.state = state
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        let host = NSHostingView(rootView: QuickLauncherView(state: state).environmentObject(model))
+        let host = NSHostingView(rootView: QuickLauncherView(state: state).environmentObject(model).ignoresSafeArea())
+        host.safeAreaRegions = []
         panel.contentView = host
         panel.setContentSize(NSSize(width: 520, height: state.desiredHeight))
         if let screen = NSScreen.main {
@@ -94,18 +95,16 @@ final class QuickLauncherController: NSObject, NSWindowDelegate {
 
     private func makePanel() -> QuickLauncherPanel {
         let p = QuickLauncherPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 120),
-                                   styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+                                   styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
-        p.titleVisibility = .hidden
-        p.titlebarAppearsTransparent = true
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
         p.isMovableByWindowBackground = true
         p.level = .floating
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        p.standardWindowButton(.closeButton)?.isHidden = true
-        p.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        p.standardWindowButton(.zoomButton)?.isHidden = true
         p.delegate = self
         return p
     }
@@ -305,6 +304,8 @@ struct QuickLauncherView: View {
             footer
         }
         .background(MeepleTheme.window)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MeepleTheme.hairline))
         .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
             guard state.stage == .talk, state.chat == nil else { return false }
             return PictureInput.load(from: providers) { state.attach($0) }
