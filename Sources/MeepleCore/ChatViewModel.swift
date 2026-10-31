@@ -33,6 +33,9 @@ public final class ChatViewModel: ObservableObject {
     public var provider: ChatProvider
     public var model: String
     public var thinkingLevel: ThinkingLevel = .auto
+    /// The bot's own choice from `set_thinking`; lasts until the next request starts.
+    public private(set) var thinkingOverride: ThinkingLevel?
+    var activeThinking: ThinkingLevel { thinkingOverride ?? thinkingLevel }
     public let memory: BotMemory
     public var tools: ToolRegistry
     /// Tools from connectors this bot may use right now (set by AppModel; re-read every round).
@@ -86,13 +89,17 @@ public final class ChatViewModel: ObservableObject {
             }.joined(separator: "; ")
             prompt += "\n\nThe user's latest message names other bots with @: \(who). That is a reference to them, and the user's permission for this request only to bring them in with the message_bot tool (use their exact name). Ask them when the request needs their input or work, then tell the user what they said. If the user only mentions them in passing, you don't have to message them."
         }
+        if let guidance = activeThinking.promptGuidance(model: model) { prompt += "\n\n" + guidance }
         return prompt
     }
 
     /// Tools sent to the model. `message_bot` only when a router exists and the bot has teammates.
     public var offeredTools: [ToolDefinition] {
         let canMessage = router != nil && (!bot.allowedTeammates.isEmpty || !currentMentions.isEmpty)
-        let builtIn = tools.definitions.filter { $0.name != MessageBotTool.name || canMessage }
+        let needsThinkingTool = !ThinkingLevel.supportsReasoning(model: model)
+        let builtIn = tools.definitions.filter {
+            ($0.name != MessageBotTool.name || canMessage) && ($0.name != SetThinkingTool.name || needsThinkingTool)
+        }
         let names = Set(builtIn.map(\.name))
         return builtIn + (connectorTools?() ?? []).map(\.definition).filter { !names.contains($0.name) }
     }
@@ -188,6 +195,7 @@ public final class ChatViewModel: ObservableObject {
         haltStatus = nil
         let task = TaskContext(taskID: UUID(), originBotID: bot.id)
         currentTask = task
+        thinkingOverride = nil
         currentMentions = router?.bots(mentionedIn: text, by: bot.id) ?? []
         router?.userMentioned(currentMentions.map(\.id), task: task.taskID)
         let attached = pendingImages
@@ -244,6 +252,7 @@ public final class ChatViewModel: ObservableObject {
         haltStatus = nil
         currentTask = task
         currentMentions = []
+        thinkingOverride = nil
         let incoming = ChatMessage(role: .user, content: text,
                                    team: TeamInfo(taskID: task.taskID, otherBotID: sender.id, otherBotName: sender.name))
         messages.append(incoming)
@@ -360,7 +369,7 @@ public final class ChatViewModel: ObservableObject {
             messages.append(reply)
             let outgoing = requestMessages()
             let lastUser = outgoing.last(where: { $0.role == .user })?.content ?? ""
-            let effort = thinkingLevel.effort(model: model, lastUserText: lastUser, usesTools: !offeredTools.isEmpty, toolRounds: toolRounds)
+            let effort = activeThinking.effort(model: model, lastUserText: lastUser, usesTools: !offeredTools.isEmpty, toolRounds: toolRounds)
             let request = ChatRequest(messages: outgoing, model: model, tools: offeredTools, reasoningEffort: effort)
             var calls: [ToolCall] = []
             var failed = false
@@ -437,6 +446,15 @@ public final class ChatViewModel: ObservableObject {
             var context = ToolContext(botID: bot.id, memory: memory, filesFolder: storage.filesFolder(bot.id))
             context.router = router
             context.task = currentTask ?? TaskContext(taskID: UUID(), originBotID: bot.id)
+            context.setThinking = { [weak self] level in
+                guard let self else { return "" }
+                self.thinkingOverride = level
+                if ThinkingLevel.supportsReasoning(model: self.model) {
+                    return "Thinking set to \(level.title.lowercased()) until the user's next message."
+                }
+                return "Thinking set to \(level.title.lowercased()) until the user's next message. This model has no effort dial, so you are being asked in your instructions instead. "
+                    + (level.promptGuidance(model: self.model) ?? "")
+            }
             return try await tool.run(arguments, context: context)
         } catch {
             return "Error: " + ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)

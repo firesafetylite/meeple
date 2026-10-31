@@ -47,7 +47,9 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
 public enum BotPalette {
     /// Off white (the app accent, flips to warm dark gray in light mode) plus four pastels.
     public static let offWhite = "#E9E6DF"
-    public static let colors: [String] = [offWhite, "#CFC7EE", "#C3DCCB", "#EFD2BD", "#C4D8EC"]
+    public static let colors: [String] = [offWhite, "#B9A6F5", "#9FD6B3", "#F7BE9A", "#9CC8F0"]
+    /// The softer pastels bots were saved with before the palette got more vibrant; they show as the new tints.
+    static let previousPastels: [String: String] = ["CFC7EE": "#B9A6F5", "C3DCCB": "#9FD6B3", "EFD2BD": "#F7BE9A", "C4D8EC": "#9CC8F0"]
     public static let names = ["Off White", "Lavender", "Sage", "Peach", "Sky"]
     public static let defaultHex = offWhite
 
@@ -57,6 +59,7 @@ public enum BotPalette {
         var s = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if s.hasPrefix("#") { s.removeFirst() }
         if let exact = colors.first(where: { $0.dropFirst() == s }) { return exact }
+        if let older = previousPastels[s] { return older }
         guard s.count == 6, let v = UInt32(s, radix: 16) else { return offWhite }
         let r = Double((v >> 16) & 0xFF) / 255, g = Double((v >> 8) & 0xFF) / 255, b = Double(v & 0xFF) / 255
         let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
@@ -272,6 +275,18 @@ public enum ThinkingLevel: String, Codable, CaseIterable, Sendable {
             || m.contains("grok-3-mini")
     }
 
+    /// For models with no effort setting, the same choice is made by asking them in the prompt.
+    /// Auto adds nothing, so a plain setup behaves exactly as before.
+    public func promptGuidance(model: String) -> String? {
+        guard !Self.supportsReasoning(model: model) else { return nil }
+        switch self {
+        case .auto: return nil
+        case .off, .low: return "Answer directly and briefly. Don't deliberate at length or add extra steps."
+        case .medium: return "Think the problem through before you answer."
+        case .high: return "Think this through carefully and step by step before you answer, check your reasoning for mistakes, and only then give your final answer. Keep your working out of the reply unless it helps the user."
+        }
+    }
+
     /// The `reasoning_effort` value to send, or nil to send nothing.
     public func effort(model: String, lastUserText: String, usesTools: Bool, toolRounds: Int) -> String? {
         guard Self.supportsReasoning(model: model) else { return nil }
@@ -342,6 +357,9 @@ public enum SystemPromptBuilder {
 
         if toolNames.contains("remember") {
             prompt += "\n\nYou have a memory that lasts between chats. Use the remember tool to save lasting facts or preferences the user shares, and the forget tool (with the note id shown in brackets) to remove notes that are wrong or out of date."
+        }
+        if toolNames.contains("set_thinking") {
+            prompt += "\n\nYou can't see your own thinking, but you can choose how hard you do it with the set_thinking tool (off, low, medium or high). Call it before a hard problem, such as math, debugging or multi-step planning, and drop it low for simple chat. The choice lasts until the user's next message."
         }
         if toolNames.contains("message_bot") && !teammates.isEmpty {
             prompt += "\n\nYou can hand a task to a teammate bot with the message_bot tool and get their reply. It is a conversation, not a one-way hand-off: if a teammate replies with a question or needs more, answer it by calling message_bot again, and keep going until the work is done. When a teammate asks you something, answer it directly, and ask a short question back in your reply if you need more to do the job. Teammates you may message: \(teammates.joined(separator: ", ")). Only hand off work that fits their job."

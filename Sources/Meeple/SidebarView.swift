@@ -47,11 +47,13 @@ struct SidebarView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 6)
                     }
-                    Text("Group Chats")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(MeepleTheme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
+                    if !model.groups.isEmpty {
+                        Text("Group Chats")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(MeepleTheme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
+                    }
                     ForEach(model.groups) { group in
                         GroupRow(group: group, bots: model.bots,
                                  selected: ui.teamFeed == nil && model.selectedGroupID == group.id) {
@@ -62,52 +64,30 @@ struct SidebarView: View {
                             Button("Edit Group…") { ui.groupEditor = .edit(group.id) }
                         }
                     }
-                    Button { ui.groupEditor = .create } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: "person.3").font(.system(size: 14)).frame(width: 36)
-                            Text("New Group Chat")
-                            Spacer()
-                        }
-                        .foregroundStyle(MeepleTheme.muted)
-                        .padding(.horizontal, 10)
-                        .frame(height: 40)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.bots.count < 2)
-                    .help(model.bots.count < 2 ? "Make two bots first" : "New Group Chat (⇧⌘N)")
-                    Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: "text.alignleft").font(.system(size: 15)).frame(width: 36)
-                            Text("Team Feed").foregroundStyle(MeepleTheme.text)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(ui.teamFeed != nil ? MeepleTheme.selection : Color.clear))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Every message between bots (⇧⌘T)")
-                    Button { ui.editor = .create } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: "plus").font(.system(size: 15)).frame(width: 36)
-                            Text("New Bot")
-                            Spacer()
-                        }
-                        .foregroundStyle(MeepleTheme.muted)
-                        .padding(.horizontal, 10)
-                        .frame(height: 40)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("New Bot (⌘N)")
                 }
                 .padding(.horizontal, 10)
             }
             .scrollIndicators(.never)
+            footer
         }
         .background(MeepleTheme.sidebar)
+    }
+
+    /// Always-visible actions at the bottom, so they never scroll away behind a long list.
+    private var footer: some View {
+        VStack(spacing: 1) {
+            Hairline().padding(.bottom, 6)
+            FooterRow(icon: "text.alignleft", title: "Team Feed", selected: ui.teamFeed != nil, help: "Every message between bots (⇧⌘T)") {
+                ui.teamFeed = TeamFeedRequest(focus: nil)
+            }
+            FooterRow(icon: "person.3", title: "New Group Chat", help: model.bots.count < 2 ? "Make two bots first" : "New Group Chat (⇧⌘N)") {
+                ui.groupEditor = .create
+            }
+            .disabled(model.bots.count < 2)
+            FooterRow(icon: "plus", title: "New Bot", help: "New Bot (⌘N)") { ui.editor = .create }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
     }
 
     private var search: some View {
@@ -173,6 +153,68 @@ struct BotRow: View {
 }
 
 
+/// One bottom action: same icon column and height as every other.
+struct FooterRow: View {
+    let icon: String
+    let title: String
+    var selected = false
+    var help = ""
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 14)).frame(width: 36)
+                Text(title).font(.system(size: 14, weight: .medium))
+                Spacer()
+            }
+            .foregroundStyle(selected ? MeepleTheme.text : MeepleTheme.muted)
+            .opacity(enabled ? 1 : 0.5)
+            .padding(.horizontal, 10)
+            .frame(height: 38)
+            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+/// Members' faces packed into a 36pt square: two on a diagonal, three in a triangle, four in a grid.
+struct GroupAvatarCluster: View {
+    let members: [Bot]
+
+    var body: some View {
+        let shown = Array(members.prefix(4))
+        let extra = members.count - 4
+        let size: CGFloat = shown.count <= 2 ? 24 : (shown.count == 3 ? 20 : 17)
+        let spots: [CGPoint] = {
+            switch shown.count {
+            case 0, 1: return [.zero]
+            case 2: return [CGPoint(x: -6, y: -6), CGPoint(x: 6, y: 6)]
+            case 3: return [CGPoint(x: 0, y: -8), CGPoint(x: -8, y: 7), CGPoint(x: 8, y: 7)]
+            default: return [CGPoint(x: -9, y: -9), CGPoint(x: 9, y: -9), CGPoint(x: -9, y: 9), CGPoint(x: 9, y: 9)]
+            }
+        }()
+        ZStack {
+            ForEach(Array(shown.enumerated()), id: \.offset) { i, bot in
+                Group {
+                    if i == 3 && extra > 0 {
+                        Text("+\(extra + 1)").font(.system(size: 8, weight: .bold)).foregroundStyle(MeepleTheme.text)
+                            .frame(width: size, height: size).background(Circle().fill(MeepleTheme.selection))
+                    } else {
+                        BotAvatar(bot: bot, size: size, awake: nil)
+                    }
+                }
+                .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 1.5))
+                .offset(x: spots[i].x, y: spots[i].y)
+            }
+        }
+        .frame(width: 36, height: 36)
+    }
+}
+
 struct GroupRow: View {
     let group: GroupChat
     let bots: [Bot]
@@ -182,14 +224,7 @@ struct GroupRow: View {
     var body: some View {
         Button(action: select) {
             HStack(spacing: 9) {
-                ZStack {
-                    ForEach(Array(group.memberIDs.compactMap { id in bots.first { $0.id == id } }.prefix(3).enumerated()), id: \.offset) { i, bot in
-                        BotAvatar(bot: bot, size: 22, awake: nil)
-                            .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 1.5))
-                            .offset(x: CGFloat(i - 1) * 7, y: CGFloat(i % 2 == 0 ? -4 : 4))
-                    }
-                }
-                .frame(width: 36, height: 36)
+                GroupAvatarCluster(members: group.memberIDs.compactMap { id in bots.first { $0.id == id } })
                 Text(group.name)
                     .font(.system(size: 14, weight: .medium))
                     .lineLimit(1)
@@ -197,7 +232,7 @@ struct GroupRow: View {
                 Spacer(minLength: 4)
             }
             .padding(.horizontal, 10)
-            .frame(height: 48)
+            .frame(height: 54)
             .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
             .contentShape(Rectangle())
         }

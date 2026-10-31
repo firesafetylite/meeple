@@ -24,7 +24,7 @@ public enum MeepleTheme {
     public static let accent = dyn(rgb(0xe9e6df), rgb(0x2d2c29))
     public static let onAccent = dyn(rgb(0x1c1b19), rgb(0xf5f3ee))
     /// Lavender: unread counts, live dot, switch on, selection rings only.
-    public static let pastel = dyn(rgb(0xc9bcf2), rgb(0xcdc1f5))
+    public static let pastel = dyn(rgb(0xb9a6f5), rgb(0xbfaef7))
     public static let onPastel = dyn(rgb(0x241c3d), rgb(0x2a2147))
     public static let selection = dyn(NSColor(white: 1, alpha: 0.08), NSColor(white: 0, alpha: 0.07))
     public static let danger = Color(red: 0xd9 / 255, green: 0x77 / 255, blue: 0x6f / 255)

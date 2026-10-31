@@ -47,6 +47,8 @@ public struct ToolContext {
     public weak var router: TeamRouter?
     /// The bot-to-bot task this tool call belongs to.
     public var task: TaskContext?
+    /// Lets `set_thinking` change how hard the chat asks the model to think. The model name decides how it applies.
+    public var setThinking: ((ThinkingLevel) -> String)?
 
     public init(botID: UUID, memory: BotMemory, filesFolder: URL) {
         self.botID = botID
@@ -84,7 +86,7 @@ public struct ToolRegistry {
     public init(_ tools: [any MeepleTool]) { self.tools = tools }
 
     public static func standard() -> ToolRegistry {
-        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), MessageBotTool()])
+        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), MessageBotTool(), SetThinkingTool()])
     }
 
     public static var none: ToolRegistry { ToolRegistry([]) }
@@ -109,6 +111,25 @@ public struct RememberTool: MeepleTool {
     public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
         let note = try context.memory.add(try requiredString(arguments, "text"), source: .bot)
         return "Saved to memory as [\(note.shortID)]."
+    }
+}
+
+public struct SetThinkingTool: MeepleTool {
+    public static let name = "set_thinking"
+    public init() {}
+    public let definition = ToolDefinition(
+        name: SetThinkingTool.name,
+        description: "Choose how hard you think about the rest of this request. Use \"high\" for hard problems (math, debugging, multi-step planning, anything you could easily get wrong), \"medium\" for ordinary work, and \"low\" or \"off\" for quick, simple replies. It lasts until the user's next message, and it works with every model.",
+        parameters: .objectSchema(["level": "One of: off, low, medium, high."], required: ["level"]),
+        risk: .safe)
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let raw = try requiredString(arguments, "level").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let level = ThinkingLevel(rawValue: raw), level != .auto else {
+            throw ToolError.invalid("Level must be one of: off, low, medium, high.")
+        }
+        guard let apply = context.setThinking else { return "Thinking level noted: \(level.title)." }
+        return apply(level)
     }
 }
 

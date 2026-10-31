@@ -136,3 +136,57 @@ final class ImageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: host.storage.groupImagesFolder(g.id).path))
     }
 }
+
+@MainActor
+final class ThinkingToolTests: XCTestCase {
+    var root: URL!
+    override func setUp() async throws { root = try makeTempRoot() }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    func run(model: String, level: String) async throws -> (ScriptedProvider, ChatViewModel) {
+        let provider = ScriptedProvider(rounds: [[.toolCalls([ToolCall(id: "t1", name: "set_thinking", arguments: #"{"level":"\#(level)"}"#)])]])
+        let app = AppModel(storage: try MeepleStorage(root: root.appendingPathComponent(UUID().uuidString)), secrets: InMemorySecretStore()) { _, _ in provider }
+        let bot = try app.createBot(name: "Ann\(UUID().uuidString.prefix(4))", job: "")
+        let chat = app.chat(for: bot.id)!
+        chat.model = model
+        chat.provider = provider
+        chat.send(text: "Solve this hard thing")
+        await chat.waitForReply()
+        return (provider, chat)
+    }
+
+    func testEffortModelsDoNotGetTheTool() async throws {
+        let (p, chat) = try await run(model: "o3-mini", level: "high")
+        // Models with their own effort setting don't get the tool.
+        XCTAssertFalse(p.requests[0].tools.contains { $0.name == "set_thinking" })
+        XCTAssertFalse(p.requests[0].messages[0].content.contains("set_thinking"))
+        XCTAssertNotNil(p.requests[0].reasoningEffort)
+        XCTAssertNil(chat.thinkingOverride)
+    }
+
+    func testModelsWithoutAnEffortSettingAreAskedInThePromptInstead() async throws {
+        let (p, _) = try await run(model: "grok-4", level: "high")
+        XCTAssertTrue(p.requests[0].tools.contains { $0.name == "set_thinking" })
+        XCTAssertNil(p.requests[1].reasoningEffort)
+        XCTAssertFalse(p.requests[0].messages[0].content.contains("step by step before you answer"))
+        XCTAssertTrue(p.requests[1].messages[0].content.contains("step by step before you answer"))
+        let result = p.requests[1].messages.last { $0.role == .tool }?.content ?? ""
+        XCTAssertTrue(result.contains("no effort dial"))
+    }
+
+    func testChoiceEndsWithTheNextUserMessageAndBadLevelsAreRefused() async throws {
+        let (p, chat) = try await run(model: "grok-4", level: "high")
+        chat.send(text: "thanks")
+        XCTAssertNil(chat.thinkingOverride)
+        await chat.waitForReply()
+        let (_, bad) = try await run(model: "grok-4", level: "extreme")
+        XCTAssertNil(bad.thinkingOverride)
+        _ = p
+    }
+
+    func testAutoAddsNothingForPlainModels() {
+        XCTAssertNil(ThinkingLevel.auto.promptGuidance(model: "grok-4"))
+        XCTAssertNil(ThinkingLevel.high.promptGuidance(model: "o3-mini"))
+        XCTAssertNotNil(ThinkingLevel.low.promptGuidance(model: "grok-4"))
+    }
+}

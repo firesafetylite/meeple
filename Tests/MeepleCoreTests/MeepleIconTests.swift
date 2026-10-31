@@ -20,16 +20,17 @@ final class MeepleIconTests: XCTestCase {
         let bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
         XCTAssertEqual(bot.icon, MeepleIcon.migrate("brain.head.profile").string)
         XCTAssertEqual(bot.colorHex, "#FF9500")   // saved color kept as is
-        XCTAssertEqual(BotPalette.tint(for: bot.colorHex), "#EFD2BD")
+        XCTAssertEqual(BotPalette.tint(for: bot.colorHex), "#F7BE9A")
     }
 
     func testOldPaletteMapsToTints() {
-        XCTAssertEqual(BotPalette.tint(for: "#4F7CFF"), "#C4D8EC")
-        XCTAssertEqual(BotPalette.tint(for: "#2EAD6B"), "#C3DCCB")
-        XCTAssertEqual(BotPalette.tint(for: "#9B51E0"), "#CFC7EE")
-        XCTAssertEqual(BotPalette.tint(for: "#EB5757"), "#EFD2BD")
+        XCTAssertEqual(BotPalette.tint(for: "#4F7CFF"), "#9CC8F0")
+        XCTAssertEqual(BotPalette.tint(for: "#2EAD6B"), "#9FD6B3")
+        XCTAssertEqual(BotPalette.tint(for: "#9B51E0"), "#B9A6F5")
+        XCTAssertEqual(BotPalette.tint(for: "#EB5757"), "#F7BE9A")
         XCTAssertEqual(BotPalette.tint(for: "#7A7A7A"), BotPalette.offWhite)
-        XCTAssertEqual(BotPalette.tint(for: "#cfc7ee"), "#CFC7EE")
+        XCTAssertEqual(BotPalette.tint(for: "#cfc7ee"), "#B9A6F5")   // the earlier, softer lavender
+        XCTAssertEqual(BotPalette.tint(for: "#C3DCCB"), "#9FD6B3")
         XCTAssertEqual(BotPalette.tint(for: "junk"), BotPalette.offWhite)
     }
 
