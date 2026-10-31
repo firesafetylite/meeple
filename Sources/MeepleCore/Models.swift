@@ -229,7 +229,9 @@ public struct ReplyQuote: Codable, Equatable, Sendable {
 
     /// A one-line excerpt of `text`, cut with an ellipsis if long. Nil when the message has no words to quote.
     public static func make(name: String, text: String, hasPictures: Bool = false) -> ReplyQuote? {
-        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        var plain = text
+        for mark in ["**", "__", "`", "##", "# "] { plain = plain.replacingOccurrences(of: mark, with: "") }
+        let flat = plain.split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
         let body = flat.isEmpty ? (hasPictures ? "Picture" : "") : flat
         guard !body.isEmpty else { return nil }

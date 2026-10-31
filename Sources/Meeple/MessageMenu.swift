@@ -151,25 +151,24 @@ struct ReactionBadge: View {
     }
 }
 
-/// The quote at the top of a reply bubble.
+/// The message being answered: a small faded outlined bubble above the reply, like Messages.
 struct ReplyQuoteBlock: View {
     let quote: ReplyQuote
-    let color: Color
 
     var body: some View {
-        HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: 1.5).fill(color.opacity(0.55)).frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(quote.name).font(.system(size: 11.5, weight: .semibold))
-                Text(quote.text).font(.system(size: 12)).lineLimit(2)
-            }
-            .foregroundStyle(color.opacity(0.8))
+        VStack(alignment: .leading, spacing: 1) {
+            Text(quote.name).font(.system(size: 11, weight: .semibold))
+            Text(quote.text).font(.system(size: 12)).lineLimit(2)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(MeepleTheme.muted)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 13).strokeBorder(MeepleTheme.hairline))
+        .padding(.bottom, 1)
     }
 }
 
-/// "Replying to …" above the message box, with a button to drop it.
+/// A quiet one-line "Replying to …" just above the message box, with a small button to drop it.
 struct ReplyStrip: View {
     let quote: ReplyQuote?
     let cancel: () -> Void
@@ -177,22 +176,20 @@ struct ReplyStrip: View {
     var body: some View {
         if let quote {
             HStack(spacing: 8) {
-                Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
-                RoundedRectangle(cornerRadius: 1.5).fill(MeepleTheme.pastel).frame(width: 3, height: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Replying to \(quote.name)").font(.system(size: 11.5, weight: .semibold))
-                    Text(quote.text).font(.system(size: 12)).lineLimit(1).foregroundStyle(MeepleTheme.muted)
-                }
-                Spacer()
+                RoundedRectangle(cornerRadius: 1).fill(MeepleTheme.pastel).frame(width: 2, height: 14)
+                Text(quote.name).font(.system(size: 12, weight: .medium)).foregroundStyle(MeepleTheme.text).lineLimit(1)
+                Text(quote.text).font(.system(size: 12)).foregroundStyle(MeepleTheme.muted).lineLimit(1)
+                Spacer(minLength: 8)
                 Button(action: cancel) {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 15)).foregroundStyle(MeepleTheme.muted)
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
+                        .frame(width: 18, height: 18).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Cancel reply")
             }
             .frame(maxWidth: ChatLayout.columnWidth)
-            .padding(.horizontal, 24)
-            .padding(.top, 6)
+            .padding(.horizontal, 36)
+            .padding(.top, 8)
             .frame(maxWidth: .infinity)
         }
     }

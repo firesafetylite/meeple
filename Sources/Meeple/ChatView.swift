@@ -296,11 +296,9 @@ struct MessageBubble: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
                     if !message.content.isEmpty || (message.images ?? []).isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, color: MeepleTheme.onAccent) }
-                            MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
-                                         codeBackground: MeepleTheme.onAccent.opacity(0.12))
-                        }
+                        if let quote = message.replyTo { ReplyQuoteBlock(quote: quote) }
+                        MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
+                                     codeBackground: MeepleTheme.onAccent.opacity(0.12))
                         .padding(.horizontal, 13)
                         .padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
