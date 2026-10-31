@@ -40,23 +40,60 @@ public struct BotAvatar: View {
         return tint == BotPalette.offWhite ? (MeepleTheme.accent, MeepleTheme.onAccent) : (Color(hex: tint), MeepleTheme.face)
     }
 
+    /// How long falling asleep or waking up takes.
+    static let transition: TimeInterval = 0.8
+
+    @State private var blendFrom: Double = 0
+    @State private var blendTo: Double = 0
+    @State private var changedAt: Date = .distantPast
+    @State private var running = false
+    @State private var seeded = false
+
+    private func blend(at now: Date) -> Double {
+        let f = max(0, min(1, now.timeIntervalSince(changedAt) / Self.transition))
+        let e = f * f * (3 - 2 * f)
+        return blendFrom + (blendTo - blendFrom) * e
+    }
+
     public var body: some View {
         let (fill, face) = Self.fill(for: colorHex)
-        if awake == false {
-            MeepleIconView(icon: icon, color: fill, faceColor: face, eyeOpenness: 0)
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else if awake == true {
-            TimelineView(.animation) { context in
-                let g = Gaze.sample(for: icon.body, at: context.date.timeIntervalSinceReferenceDate)
-                MeepleIconView(icon: icon, color: fill, faceColor: face, lookOffset: g.offset, eyeOpenness: g.openness)
-                    .frame(width: size, height: size)
-            }
-            .accessibilityHidden(true)
-        } else {
+        if awake == nil {
             MeepleIconView(icon: icon, color: fill, faceColor: face)
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
+        } else {
+            // Asleep and awake are one animation: the eyes open and start looking around (or settle
+            // and close) gradually, so nothing cuts off. The clock only runs while moving.
+            TimelineView(.animation(paused: !running)) { context in
+                let b = blend(at: context.date)
+                let g = Gaze.sample(for: icon.body, at: context.date.timeIntervalSinceReferenceDate)
+                MeepleIconView(icon: icon, color: fill, faceColor: face,
+                               lookOffset: CGSize(width: g.offset.width * b, height: g.offset.height * b),
+                               eyeOpenness: CGFloat(b) * g.openness)
+                    .frame(width: size, height: size)
+            }
+            .accessibilityHidden(true)
+            .onAppear {
+                guard !seeded else { return }
+                seeded = true
+                blendFrom = awake == true ? 1 : 0
+                blendTo = blendFrom
+                running = awake == true
+            }
+            .onChange(of: awake) { _, now in
+                guard let now else { return }
+                let t = Date()
+                blendFrom = blend(at: t)
+                blendTo = now ? 1 : 0
+                changedAt = t
+                running = true
+                if !now {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(Self.transition + 0.1))
+                        if awake == false { running = false }
+                    }
+                }
+            }
         }
     }
 }

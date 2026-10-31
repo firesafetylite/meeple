@@ -131,16 +131,13 @@ public struct MeepleIconView: View {
             if let open = eyeOpenness {
                 ctx.stroke(MeepleGeometry.mouth(icon.body).applying(shift).applying(t), with: .color(faceColor), style: style)
                 for c in MeepleGeometry.eyeCenters(icon.body) {
-                    let w = 6.4, h = 9.6 * open
-                    if h < 3.4 {
-                        // Closed: a thick rounded line.
-                        var line = Path(); line.move(to: CGPoint(x: c.x - w / 2 + 1.2, y: c.y)); line.addLine(to: CGPoint(x: c.x + w / 2 - 1.2, y: c.y))
-                        ctx.stroke(line.applying(shift).applying(t), with: .color(faceColor),
-                                   style: StrokeStyle(lineWidth: 3.6 * t.a, lineCap: .round))
-                    } else {
-                        let r = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
-                        ctx.fill(Path(ellipseIn: r).applying(shift).applying(t), with: .color(faceColor))
-                    }
+                    // One continuous shape from a closed, thick dash (open = 0) to a tall oval (open = 1),
+                    // so blinks and falling asleep never snap between two different drawings.
+                    let p = max(0, min(1, open))
+                    let w = 7.6 - 1.2 * p, h = 3.6 + 6.0 * p
+                    let r = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+                    let path = Path(roundedRect: r, cornerRadius: min(w, h) / 2)
+                    ctx.fill(path.applying(shift).applying(t), with: .color(faceColor))
                 }
             } else {
                 ctx.stroke(MeepleGeometry.face(icon.body).applying(shift).applying(t), with: .color(faceColor), style: style)

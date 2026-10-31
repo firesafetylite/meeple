@@ -22,6 +22,10 @@ APP="build/Meeple.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Meeple"
+# SwiftPM stamps the binary with the old deployment target as its SDK version, which makes macOS use the
+# old window look. Record the real SDK so the app gets the current window style (it still runs on macOS 14).
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace -output "$APP/Contents/MacOS/Meeple" "$APP/Contents/MacOS/Meeple"
 
 # App icon: liquid glass icon made in Icon Composer format, compiled by actool
 # into Assets.car (glass look) plus an .icns fallback.
