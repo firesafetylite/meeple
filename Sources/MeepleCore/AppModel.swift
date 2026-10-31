@@ -72,6 +72,9 @@ public final class AppModel: ObservableObject {
     public let usage: UsageMeter
     /// MCP connectors (settings in connectors.json, tokens in the Keychain).
     public let connectors: ConnectorManager
+    /// Tool runs, approval answers and bot-to-bot messages (activity.jsonl, capped).
+    public let activityLog: ActivityLog
+    nonisolated public static let botPausedReason = "You paused this bot."
 
     public init(storage: MeepleStorage, secrets: SecretStore,
                 makeProvider: ((AppSettings, SecretStore) -> ChatProvider)? = nil) {
@@ -86,6 +89,8 @@ public final class AppModel: ObservableObject {
         self.usage = meter
         self.router = TeamRouter(storage: storage, limits: loaded.limits, usage: meter)
         self.connectors = ConnectorManager(root: storage.root, secrets: secrets)
+        self.activityLog = ActivityLog(file: storage.root.appendingPathComponent("activity.jsonl"))
+        router.activityLog = activityLog
         self.bots = storage.loadBots()
         self.groups = storage.loadGroups()
         router.host = self
@@ -134,6 +139,7 @@ public final class AppModel: ObservableObject {
         vm.approvalTimeout = approvalTimeout
         vm.maxToolRounds = maxToolRounds
         vm.router = router
+        vm.activityLog = activityLog
         vm.usage = usage
         vm.isAlwaysAllowed = { [weak self] name in
             guard let s = self?.settings else { return false }
@@ -145,6 +151,7 @@ public final class AppModel: ObservableObject {
         vm.thinkingLevel = settings.thinkingLevel
         if isPaused { vm.pause() }
         if let saved = loopPauses[id] { vm.pause(reason: saved.reason) }
+        if bot.paused { vm.pause(reason: Self.botPausedReason) }
         vm.onReplyFinished = { [weak self] botID in self?.attention(botID: botID, kind: .replyFinished) }
         vm.onNeedsAttention = { [weak self, weak vm] botID in
             let kind: AttentionKind = vm?.messages.last?.kind == .approval ? .needsApproval : .needsYou
@@ -175,10 +182,10 @@ public final class AppModel: ObservableObject {
         refreshActivity()
     }
 
-    /// Resumes everything, including bots the loop check paused.
+    /// Resumes everything, including bots the loop check paused, but not bots the user paused one by one.
     public func resumeAll() {
         isPaused = false
-        for vm in chats.values { vm.resume() }
+        for (id, vm) in chats where bot(id)?.paused != true { vm.resume() }
         if !loopPauses.isEmpty {
             loopPauses.removeAll()
             saveLoopPauses()
@@ -186,11 +193,27 @@ public final class AppModel: ObservableObject {
         refreshActivity()
     }
 
-    /// Resumes one bot paused by the loop check (Pause All still wins).
+    /// Resumes one bot paused by the loop check or by the user (Pause All still wins).
     public func resumeBot(_ id: UUID) {
+        if var b = bot(id), b.paused {
+            b.paused = false
+            do { try save(b) } catch { errorMessage = "Couldn't save that \(b.name) is resumed: \(error.localizedDescription)" }
+        }
         guard !isPaused else { return }
         chats[id]?.resume()
         if loopPauses.removeValue(forKey: id) != nil { saveLoopPauses() }
+    }
+
+    /// Pauses or resumes just this bot (saved). Separate from Pause All: a paused bot doesn't reply,
+    /// run tools or take team messages, and stays paused after Resume All.
+    public func setBotPaused(_ id: UUID, _ paused: Bool) throws {
+        guard var b = bot(id) else { throw BotError.notFound }
+        guard b.paused != paused else { return }
+        if !paused { resumeBot(id); return }
+        b.paused = true
+        try save(b)
+        chat(for: id)?.pause(reason: Self.botPausedReason)
+        refreshActivity()
     }
 
     /// Bots paused by the loop check (saved across restarts).
@@ -307,7 +330,7 @@ public final class AppModel: ObservableObject {
            let card = vm.messages.last(where: { $0.kind == .approval && $0.approval?.status == .pending }),
            let info = card.approval, vm.pendingApprovalIDs.contains(card.id) {
             approvalID = card.id
-            label = BotNotification.toolLabel(name: info.toolName, summary: info.summary)
+            label = BotNotification.toolLabel(name: info.toolName, argumentsJSON: info.arguments)
         }
         notifier.post(BotNotification(botID: botID, kind: kind, botName: bot.name, approvalID: approvalID, toolLabel: label))
     }
@@ -362,7 +385,7 @@ public final class AppModel: ObservableObject {
 
     /// Edit name, job, color and icon together (the edit sheet).
     public func updateBot(id: UUID, name: String, job: String, colorHex: String, icon: String,
-                          allowedTeammates: [UUID]? = nil) throws {
+                          allowedTeammates: [UUID]? = nil, paused: Bool? = nil) throws {
         guard var bot = bot(id) else { throw BotError.notFound }
         let (cleanName, cleanJob) = try validate(name: name, job: job)
         try checkUniqueName(cleanName, except: id)
@@ -372,6 +395,7 @@ public final class AppModel: ObservableObject {
         bot.colorHex = colorHex
         bot.icon = MeepleIcon.migrate(icon).string
         try save(bot)
+        if let paused { try setBotPaused(id, paused) }
     }
 
     /// Deletes one bot and only that bot's folder. The UI must confirm first.

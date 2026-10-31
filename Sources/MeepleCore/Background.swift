@@ -61,11 +61,11 @@ public struct BotNotification: Equatable, Sendable {
         }
     }
 
-    /// Short, single-line tool label for a notification: the tool name and the start of its summary.
-    public static func toolLabel(name: String, summary: String) -> String {
-        let firstLine = summary.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
-        let clipped = firstLine.count > 90 ? String(firstLine.prefix(90)) + "…" : firstLine
-        return clipped.isEmpty ? name : "\(name): \(ActivityRedactor.redact(clipped))"
+    /// Short, single-line tool label for a notification: the tool name and what it would touch.
+    public static func toolLabel(name: String, argumentsJSON: String) -> String {
+        let what = ActivityLog.toolSummary(name: name, argumentsJSON: argumentsJSON)
+        let line = ActivityRedactor.clean(what, limit: 90)
+        return line.isEmpty ? name : "\(name): \(line)"
     }
 }
 

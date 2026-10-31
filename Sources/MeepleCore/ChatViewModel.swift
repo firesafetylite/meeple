@@ -60,6 +60,10 @@ public final class ChatViewModel: ObservableObject {
     /// Says whether the user has chosen to always allow this tool. Only the user's Settings change it.
     public var isAlwaysAllowed: (String) -> Bool = { _ in false }
     public var onAlwaysAllow: ((String) -> Void)?
+    /// The activity history (tool runs and approval answers). Set by AppModel.
+    public var activityLog: ActivityLog?
+    /// Cards answered with "Always allow" (for the log).
+    private var alwaysAllowedCards: Set<UUID> = []
     /// What is already on disk, so saving only appends what changed.
     private var saved: [UUID: ChatMessage] = [:]
 
@@ -217,7 +221,7 @@ public final class ChatViewModel: ObservableObject {
     public func send(text: String) {
         guard !isStreaming else { return }
         guard !isPaused else {
-            lastError = "Meeple is paused. Resume to send messages."
+            lastError = pauseReason == nil ? "Meeple is paused. Resume to send messages." : "\(bot.name) is paused. Resume it to send messages."
             return
         }
         lastError = nil
@@ -350,6 +354,8 @@ public final class ChatViewModel: ObservableObject {
     /// Approves this one and stops asking for this tool from now on (the user can undo it in Settings).
     public func approveAlways(_ cardID: UUID) {
         guard let name = messages.first(where: { $0.id == cardID })?.approval?.toolName else { return }
+        guard pendingApprovals[cardID] != nil else { return }
+        alwaysAllowedCards.insert(cardID)
         onAlwaysAllow?(name)
         resolveApproval(cardID, .approved)
     }
@@ -462,20 +468,41 @@ public final class ChatViewModel: ObservableObject {
         onReplyFinished?(bot.id)
     }
 
+    private func logTool(_ call: ToolCall, _ arguments: JSONValue?, _ result: String, detail: String? = nil) {
+        activityLog?.record(ActivityEntry(kind: .tool, botID: bot.id, botName: bot.name, toolName: call.name,
+                                          summary: ActivityLog.toolSummary(name: call.name, arguments: arguments),
+                                          result: result, detail: detail))
+    }
+
+    private func logApproval(_ call: ToolCall, _ arguments: JSONValue?, _ result: String) {
+        activityLog?.record(ActivityEntry(kind: .approval, botID: bot.id, botName: bot.name, toolName: call.name,
+                                          summary: ActivityLog.toolSummary(name: call.name, arguments: arguments),
+                                          result: result))
+    }
+
     private func execute(_ call: ToolCall) async -> String {
-        if let status = blockedStatus { return "Not run: " + status.notRunReason }
+        let parsed = try? JSONValue.parse(call.arguments)
+        if let status = blockedStatus {
+            logTool(call, parsed, ActivityLog.word(for: status))
+            return "Not run: " + status.notRunReason
+        }
         guard let tool = findTool(call.name) else {
+            logTool(call, nil, "failed", detail: "No tool by that name.")
             return "Error: there is no tool called \"\(call.name)\"."
         }
-        guard let arguments = try? JSONValue.parse(call.arguments), case .object = arguments else {
+        guard let arguments = parsed, case .object = arguments else {
+            logTool(call, nil, "failed", detail: "The arguments were not valid JSON.")
             return "Error: the arguments were not a valid JSON object."
         }
+        var autoAllowed = false
         if tool.definition.risk == .risky && isAlwaysAllowed(call.name) {
             // The user turned approvals off for this tool. Keep a record card so it stays visible.
             messages.append(ChatMessage(role: .assistant, content: "", kind: .approval,
                                         approval: ApprovalInfo(toolName: call.name, summary: tool.summary(for: arguments),
                                                                arguments: arguments.jsonString, toolCallID: call.id, status: .approved)))
             persist()
+            autoAllowed = true
+            logApproval(call, arguments, "auto-allowed")
         } else if tool.definition.risk == .risky {
             let card = ChatMessage(role: .assistant, content: "", kind: .approval,
                                    approval: ApprovalInfo(toolName: call.name, summary: tool.summary(for: arguments),
@@ -483,9 +510,18 @@ public final class ChatViewModel: ObservableObject {
             messages.append(card)
             persist()
             let status = await waitForApproval(card.id)
-            guard status == .approved else { return "Not run: " + status.notRunReason }
-            if let status = blockedStatus { return "Not run: " + status.notRunReason }
+            let always = alwaysAllowedCards.remove(card.id) != nil
+            logApproval(call, arguments, status == .approved && always ? "always allowed" : ActivityLog.word(for: status))
+            guard status == .approved else {
+                logTool(call, arguments, ActivityLog.word(for: status))
+                return "Not run: " + status.notRunReason
+            }
+            if let status = blockedStatus {
+                logTool(call, arguments, ActivityLog.word(for: status))
+                return "Not run: " + status.notRunReason
+            }
         }
+        let output: String
         do {
             var context = ToolContext(botID: bot.id, memory: memory, filesFolder: storage.filesFolder(bot.id))
             context.dataRoot = storage.root
@@ -500,10 +536,13 @@ public final class ChatViewModel: ObservableObject {
                 return "Thinking set to \(level.title.lowercased()) until the user's next message. This model has no effort dial, so you are being asked in your instructions instead. "
                     + (level.promptGuidance(model: self.model) ?? "")
             }
-            return try await tool.run(arguments, context: context)
+            output = try await tool.run(arguments, context: context)
         } catch {
-            return "Error: " + ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            output = "Error: " + ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
+        let outcome = ActivityLog.outcome(of: output)
+        logTool(call, arguments, autoAllowed ? outcome.result + " · auto-allowed" : outcome.result, detail: outcome.detail)
+        return output
     }
 
     private func append(_ piece: String, to id: UUID) {

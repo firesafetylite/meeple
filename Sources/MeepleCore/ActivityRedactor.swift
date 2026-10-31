@@ -30,6 +30,6 @@ public enum ActivityRedactor {
     public static func clean(_ text: String, limit: Int) -> String {
         let oneLine = text.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ⏎ ")
         let red = redact(oneLine)
-        return red.count > limit ? String(red.prefix(limit)) + "…" : red
+        return red.count > limit ? String(red.prefix(max(0, limit - 1))) + "…" : red
     }
 }

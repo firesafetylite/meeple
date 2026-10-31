@@ -15,11 +15,14 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var hasUnread: Bool
     /// Bots this bot may hand tasks to through the team router. Default: none.
     public var allowedTeammates: [UUID]
+    /// The user paused just this bot: it doesn't reply, run tools, take team messages or run routines.
+    public var paused: Bool
 
     public init(id: UUID = UUID(), name: String, job: String,
                 colorHex: String = BotPalette.defaultHex, icon: String = BotIcons.defaultIcon,
-                createdAt: Date = Date(), hasUnread: Bool = false, allowedTeammates: [UUID] = []) {
+                createdAt: Date = Date(), hasUnread: Bool = false, allowedTeammates: [UUID] = [], paused: Bool = false) {
         self.allowedTeammates = allowedTeammates
+        self.paused = paused
         self.id = id
         self.name = name
         self.job = job
@@ -41,6 +44,7 @@ public struct Bot: Codable, Identifiable, Equatable, Hashable, Sendable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         hasUnread = try c.decodeIfPresent(Bool.self, forKey: .hasUnread) ?? false
         allowedTeammates = try c.decodeIfPresent([UUID].self, forKey: .allowedTeammates) ?? []
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
     }
 }
 

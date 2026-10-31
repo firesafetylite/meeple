@@ -62,10 +62,17 @@ struct MeepleApp: App {
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
+                ActivityLogMenuItem()
                 Button(teamPanelHidden ? "Show Team Activity" : "Hide Team Activity") { teamPanelHidden.toggle() }
                     .keyboardShortcut("t", modifiers: [.command, .option])
             }
         }
+
+        Window("Activity Log", id: "activity") {
+            ActivityLogView(log: model.activityLog)
+                .environmentObject(model)
+        }
+        .defaultSize(width: 640, height: 560)
 
         Settings {
             SettingsView()

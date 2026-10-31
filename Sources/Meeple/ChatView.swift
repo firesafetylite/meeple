@@ -48,6 +48,14 @@ struct ChatView: View {
                 .foregroundStyle(MeepleTheme.muted)
             }
             Spacer()
+            Button {
+                do { try model.setBotPaused(chat.bot.id, !chat.bot.paused) }
+                catch { model.errorMessage = error.localizedDescription }
+            } label: {
+                Label(chat.bot.paused ? "Resume" : "Pause", systemImage: chat.bot.paused ? "play" : "pause")
+            }
+            .buttonStyle(MeepleQuietButtonStyle())
+            .help(chat.bot.paused ? "Resume \(chat.bot.name)" : "Pause just \(chat.bot.name): no replies, tools or team messages until you resume it")
             Button { ui.open(.chatHeaderSettings(chat.bot.id)) } label: {
                 Label("Edit Bot", systemImage: "pencil")
             }

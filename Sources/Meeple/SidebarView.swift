@@ -6,6 +6,7 @@ import MeepleUI
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
+    @Environment(\.openWindow) private var openWindow
     @State private var query = ""
 
     private var visibleBots: [Bot] {
@@ -37,6 +38,10 @@ struct SidebarView: View {
                                 }
                                 Button("Edit Bot…") { ui.open(.contextMenuSettings(bot.id)) }
                                 Button("Memory…") { ui.open(.contextMenuMemory(bot.id)) }
+                                Button(bot.paused ? "Resume \(bot.name)" : "Pause \(bot.name)") {
+                                    do { try model.setBotPaused(bot.id, !bot.paused) }
+                                    catch { model.errorMessage = error.localizedDescription }
+                                }
                                 Divider()
                                 Button("Delete…", role: .destructive) { ui.confirmingDelete = bot.id }
                             }
@@ -79,6 +84,9 @@ struct SidebarView: View {
             Hairline().padding(.bottom, 6)
             FooterRow(icon: "text.alignleft", title: "Team Feed", selected: ui.teamFeed != nil, help: "Every message between bots (⇧⌘T)") {
                 ui.teamFeed = TeamFeedRequest(focus: nil)
+            }
+            FooterRow(icon: "list.bullet.rectangle", title: "Activity Log", help: "Tool runs, approvals and bot messages (⇧⌘L)") {
+                openWindow(id: "activity")
             }
             FooterRow(icon: "person.3", title: "New Group Chat", help: model.bots.count < 2 ? "Make two bots first" : "New Group Chat (⇧⌘N)") {
                 ui.groupEditor = .create
@@ -136,6 +144,13 @@ struct BotRow: View {
                     .truncationMode(.tail)
                     .foregroundStyle(MeepleTheme.text)
                 Spacer(minLength: 4)
+                if bot.paused {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(MeepleTheme.muted)
+                        .help("\(bot.name) is paused")
+                        .accessibilityLabel("Paused")
+                }
                 if bot.hasUnread {
                     // The model keeps only an unread flag, so the badge is a small lavender pill.
                     Capsule()

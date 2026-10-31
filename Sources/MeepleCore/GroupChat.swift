@@ -292,6 +292,8 @@ public final class GroupChatViewModel: ObservableObject {
         while !queue.isEmpty, turns < maxBotTurns, !Task.isCancelled {
             let bot = queue.removeFirst()
             if let reason = blockReason() { fail(reason); break }
+            // A bot the user paused sits the group chat out.
+            if members.first(where: { $0.id == bot.id })?.paused ?? bot.paused { continue }
             turns += 1
             guard let reply = await respond(as: bot) else { continue }
             // Anyone this reply names gets to answer next, ahead of bots that haven't spoken yet.

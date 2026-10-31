@@ -29,6 +29,8 @@ public final class TeamRouter: ObservableObject {
     public var limits: TeamLimits
     public weak var host: TeamHost?
     public var usage: UsageMeter?
+    /// The activity history (bot-to-bot messages). Set by AppModel.
+    public var activityLog: ActivityLog?
     public var now: () -> Date = { Date() }
     /// How long to wait for a receiver that is busy with something else.
     public var busyTimeout: Duration = .seconds(300)
@@ -200,6 +202,12 @@ public final class TeamRouter: ObservableObject {
 
     private func record(_ message: TeamMessage) {
         log.append(message)
+        let blocked = message.kind == .blocked
+        activityLog?.record(ActivityEntry(date: message.date, kind: .message, botID: message.fromBotID, botName: message.fromName,
+                                          toBotID: message.toBotID, toName: message.toName,
+                                          summary: blocked ? "" : message.text,
+                                          result: message.kind == .request ? "sent" : message.kind == .reply ? "replied" : message.kind.rawValue,
+                                          detail: blocked ? message.text : nil))
         do { try storage.appendTeamMessage(message) }
         catch { host?.teamChat(for: message.originBotID)?.addNotice("Couldn't save the team log: \(error.localizedDescription)") }
     }
