@@ -43,6 +43,7 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
             notifier.model = model
             model.notifier = notifier
             UNUserNotificationCenter.current().delegate = self
+            LiveNotifier.registerCategories()
         }
         let app = NotificationCenter.default
         observers.append(app.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -84,15 +85,36 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
 
     // MARK: UNUserNotificationCenterDelegate
 
-    /// Clicking a notification opens Meeple on that bot. There are no notification actions, so
-    /// nothing here can approve or deny a card.
+    /// Clicking a notification opens Meeple on that bot. The Approve and Deny buttons on a
+    /// "needs approval" notification answer only the card named in it (bot id + card id), through
+    /// the same path as a click on the card, and never bring Meeple forward. macOS sends these only
+    /// for the user's own click; a stale card makes them do nothing.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let raw = response.notification.request.content.userInfo["botID"] as? String
+        let info = response.notification.request.content.userInfo
+        let raw = info["botID"] as? String
+        let rawApproval = info["approvalID"] as? String
+        let action = response.actionIdentifier
+        let requestID = response.notification.request.identifier
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                if let raw, let id = UUID(uuidString: raw) { self.model.openFromNotification(botID: id) }
-                self.openMainWindow()
+                guard let raw, let id = UUID(uuidString: raw) else {
+                    if action == UNNotificationDefaultActionIdentifier { self.openMainWindow() }
+                    return
+                }
+                switch action {
+                case BotNotification.approveAction, BotNotification.denyAction:
+                    if let rawApproval, let card = UUID(uuidString: rawApproval) {
+                        self.model.answerFromNotification(botID: id, approvalID: card,
+                                                          approve: action == BotNotification.approveAction)
+                    }
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestID])
+                case UNNotificationDismissActionIdentifier:
+                    break
+                default:
+                    self.model.openFromNotification(botID: id)
+                    self.openMainWindow()
+                }
             }
         }
         completionHandler()
@@ -117,14 +139,30 @@ final class LiveNotifier: Notifier {
         let content = UNMutableNotificationContent()
         content.title = notification.title
         content.body = notification.body
-        content.userInfo = ["botID": notification.botID.uuidString]
+        var info: [String: String] = ["botID": notification.botID.uuidString]
+        if notification.kind == .needsApproval, let card = notification.approvalID {
+            info["approvalID"] = card.uuidString
+            content.categoryIdentifier = BotNotification.approvalCategory
+        }
+        content.userInfo = info
         if let bot = model?.bot(notification.botID), let attachment = Self.iconAttachment(bot) {
             content.attachments = [attachment]
         }
-        // No categoryIdentifier: the notification has no buttons.
-        let request = UNNotificationRequest(identifier: "\(notification.botID.uuidString)-\(notification.kind.rawValue)",
+        // Only "needs approval" with a live card gets buttons (see registerCategories).
+        let suffix = notification.approvalID.map { "-" + $0.uuidString } ?? ""
+        let request = UNNotificationRequest(identifier: "\(notification.botID.uuidString)-\(notification.kind.rawValue)\(suffix)",
                                             content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    /// Approve needs the Mac unlocked; neither button opens Meeple.
+    static func registerCategories() {
+        let approve = UNNotificationAction(identifier: BotNotification.approveAction, title: "Approve",
+                                           options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: BotNotification.denyAction, title: "Deny", options: [])
+        let category = UNNotificationCategory(identifier: BotNotification.approvalCategory, actions: [approve, deny],
+                                              intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category])
     }
 
     /// The bot's meeple as a PNG in the temp folder (UserNotifications moves the file).

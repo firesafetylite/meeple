@@ -369,6 +369,8 @@ public final class ChatViewModel: ObservableObject {
         let timeout = approvalTimeout
         return await withCheckedContinuation { continuation in
             pendingApprovals[cardID] = continuation
+            // Only now is the card answerable, so a notification's buttons can find it.
+            onNeedsAttention?(bot.id)
             approvalTimers[cardID] = Task { [weak self] in
                 try? await Task.sleep(for: timeout)
                 guard !Task.isCancelled else { return }
@@ -480,7 +482,6 @@ public final class ChatViewModel: ObservableObject {
                                                           arguments: arguments.jsonString, toolCallID: call.id))
             messages.append(card)
             persist()
-            onNeedsAttention?(bot.id)
             let status = await waitForApproval(card.id)
             guard status == .approved else { return "Not run: " + status.notRunReason }
             if let status = blockedStatus { return "Not run: " + status.notRunReason }

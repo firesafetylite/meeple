@@ -253,6 +253,23 @@ public final class AppModel: ObservableObject {
         if bot(botID) != nil { select(botID) }
     }
 
+    /// The user pressed Approve or Deny on a "needs approval" notification. Resolves only that exact
+    /// card in that bot's chat, the same way a click on the card does. A stale card (already answered,
+    /// timed out, closed by a pause or a restart), a paused bot, Pause All or an unknown bot: nothing happens.
+    @discardableResult
+    public func answerFromNotification(botID: UUID, approvalID: UUID, approve: Bool) -> NotificationAnswer {
+        guard bot(botID) != nil, let vm = chats[botID] else { return .ignored }
+        guard vm.pendingApprovalIDs.contains(approvalID),
+              vm.messages.contains(where: { $0.id == approvalID && $0.approval?.status == .pending }) else { return .ignored }
+        if approve {
+            guard !isPaused, !vm.isPaused, !isAsleep else { return .ignored }
+            vm.approve(approvalID)
+            return .approved
+        }
+        vm.deny(approvalID)
+        return .denied
+    }
+
     /// The Mac is about to sleep: replies talking to the network stop with a visible message,
     /// and nothing new starts until wake. Waiting approval cards keep their deadlines.
     public func systemWillSleep() {
@@ -284,7 +301,15 @@ public final class AppModel: ObservableObject {
             // Only the end of a reply the user asked for, not each teammate step or a stopped reply.
             guard let vm = chats[botID], vm.lastHalt == nil, vm.currentTask?.originBotID == botID else { return }
         }
-        notifier.post(BotNotification(botID: botID, kind: kind, botName: bot.name))
+        var approvalID: UUID?
+        var label: String?
+        if kind == .needsApproval, let vm = chats[botID],
+           let card = vm.messages.last(where: { $0.kind == .approval && $0.approval?.status == .pending }),
+           let info = card.approval, vm.pendingApprovalIDs.contains(card.id) {
+            approvalID = card.id
+            label = BotNotification.toolLabel(name: info.toolName, summary: info.summary)
+        }
+        notifier.post(BotNotification(botID: botID, kind: kind, botName: bot.name, approvalID: approvalID, toolLabel: label))
     }
 
     private func scheduleActivityRefresh() {

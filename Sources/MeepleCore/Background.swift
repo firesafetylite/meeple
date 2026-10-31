@@ -28,25 +28,53 @@ public enum AttentionKind: String, Equatable, Sendable {
     case needsYou
 }
 
-/// A notification the core asks the host to show. It deliberately carries no message text
-/// (bot output is untrusted and may be private) and offers no actions: clicking it only opens
-/// Meeple on that bot. Approval cards resolve only from a click inside the app.
+/// A notification the core asks the host to show. It carries no message text (bot output is
+/// untrusted and may be private). A "needs approval" one names the pending card (`approvalID`)
+/// and the tool, so the host can offer Approve and Deny buttons; those buttons resolve only that
+/// exact card, through `AppModel.answerFromNotification`, and do nothing once it is gone.
 public struct BotNotification: Equatable, Sendable {
     public var botID: UUID
     public var kind: AttentionKind
     public var title: String
     public var body: String
+    /// The approval card this notification asks about (only for `.needsApproval`).
+    public var approvalID: UUID?
 
-    public init(botID: UUID, kind: AttentionKind, botName: String) {
+    nonisolated public static let approvalCategory = "MEEPLE_APPROVAL"
+    nonisolated public static let approveAction = "MEEPLE_APPROVE"
+    nonisolated public static let denyAction = "MEEPLE_DENY"
+
+    public init(botID: UUID, kind: AttentionKind, botName: String, approvalID: UUID? = nil, toolLabel: String? = nil) {
         self.botID = botID
         self.kind = kind
         self.title = botName
+        self.approvalID = kind == .needsApproval ? approvalID : nil
         switch kind {
         case .replyFinished: body = "Finished a reply."
-        case .needsApproval: body = "Wants to use a tool and is waiting for your approval in Meeple."
+        case .needsApproval:
+            if let toolLabel, !toolLabel.isEmpty {
+                body = "Wants to use \(toolLabel). Approve or deny here, or open Meeple."
+            } else {
+                body = "Wants to use a tool and is waiting for your approval in Meeple."
+            }
         case .needsYou: body = "Needs your attention in Meeple."
         }
     }
+
+    /// Short, single-line tool label for a notification: the tool name and the start of its summary.
+    public static func toolLabel(name: String, summary: String) -> String {
+        let firstLine = summary.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
+        let clipped = firstLine.count > 90 ? String(firstLine.prefix(90)) + "…" : firstLine
+        return clipped.isEmpty ? name : "\(name): \(ActivityRedactor.redact(clipped))"
+    }
+}
+
+/// What a notification action did.
+public enum NotificationAnswer: Equatable, Sendable {
+    case approved
+    case denied
+    /// The card is gone (answered, timed out, paused, app restarted) or the bot is paused: nothing happened.
+    case ignored
 }
 
 /// Shows system notifications. The live one wraps UserNotifications; tests use a fake.
