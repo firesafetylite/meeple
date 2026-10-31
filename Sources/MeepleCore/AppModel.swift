@@ -437,6 +437,28 @@ public final class AppModel: ObservableObject {
         try? storage.saveSettings(settings)
     }
 
+    // MARK: Search (⇧⌘F)
+
+    /// Searches every bot chat, group chat and bot name. Open chats use what's in memory; others load from disk.
+    public func search(_ query: String, limit: Int = ChatSearch.defaultLimit) -> [ChatSearch.Section] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let botChats = bots.map { b in
+            ChatSearch.BotChat(bot: b, messages: chats[b.id]?.messages ?? storage.loadMessages(botID: b.id))
+        }
+        let groupData = groups.map { g in
+            ChatSearch.GroupChatData(group: g, messages: groupChats[g.id]?.messages ?? storage.loadGroupMessages(g.id))
+        }
+        return ChatSearch.search(query, bots: botChats, groups: groupData, limit: limit)
+    }
+
+    /// Opens the chat a search result belongs to.
+    public func open(_ target: ChatSearch.Target) {
+        switch target {
+        case .bot(let id): select(id)
+        case .group(let id): selectGroup(id)
+        }
+    }
+
     // MARK: Group chats
 
     public static let maxGroupMembers = 8
