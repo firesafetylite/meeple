@@ -189,3 +189,57 @@ extension MeepleStorage {
         root.appendingPathComponent("bots/\(bot.uuidString)/files", isDirectory: true)
     }
 }
+
+final class ToolStepTests: XCTestCase {
+    private func callMsg(_ id: String, _ name: String, _ args: String) -> ChatMessage {
+        ChatMessage(role: .assistant, content: "", toolCalls: [ToolCall(id: id, name: name, arguments: args)])
+    }
+    private func approval(_ id: String, _ name: String, _ args: String, _ status: ApprovalStatus) -> ChatMessage {
+        ChatMessage(role: .assistant, content: "", kind: .approval,
+                    approval: ApprovalInfo(toolName: name, summary: "s", arguments: args, toolCallID: id, status: status))
+    }
+    private func result(_ id: String, _ name: String, _ text: String) -> ChatMessage {
+        var m = ChatMessage(role: .tool, content: text)
+        m.toolCallID = id; m.toolName = name
+        return m
+    }
+
+    func testCallApprovalAndResultBecomeOneStep() {
+        let steps = ToolStep.build(from: [
+            callMsg("1", "run_command", #"{"command":"python3 hello.py"}"#),
+            approval("1", "run_command", #"{"command":"python3 hello.py"}"#, .approved),
+            result("1", "run_command", "Exit 0.\nhello"),
+        ])
+        XCTAssertEqual(steps.count, 1)
+        XCTAssertEqual(steps[0].line, "python3 hello.py  →  Exit 0")
+        XCTAssertFalse(steps[0].isRunning)
+        XCTAssertFalse(steps[0].failed)
+    }
+
+    func testRunningDeniedAndFailedSteps() {
+        let running = ToolStep.build(from: [callMsg("1", "list_files", "{}")])
+        XCTAssertTrue(running[0].isRunning)
+        XCTAssertEqual(running[0].line, "List files …")
+        let denied = ToolStep.build(from: [callMsg("2", "write_file", #"{"path":"a.py","text":"x"}"#),
+                                           approval("2", "write_file", #"{"path":"a.py","text":"x"}"#, .denied),
+                                           result("2", "write_file", "Not run: you said no")])
+        XCTAssertTrue(denied[0].failed)
+        XCTAssertEqual(denied[0].line, "Write a.py  →  denied")
+    }
+
+    func testGroupPostAndThinkingKeepFriendlyLines() {
+        let steps = ToolStep.build(from: [
+            callMsg("1", "post_to_group", "{}"),
+            result("1", "post_to_group", #"Posted in "dictatorship" and asked Citizen 3 to answer there. Their replies stay in the group."#),
+        ])
+        XCTAssertEqual(steps[0].line, "Posted in dictatorship and asked Citizen 3 to reply there")
+    }
+
+    func testWhichMessagesAreSteps() {
+        XCTAssertTrue(ToolStep.isStepMessage(callMsg("1", "run_command", "{}")))
+        XCTAssertFalse(ToolStep.isStepMessage(callMsg("1", "message_bot", "{}")))
+        XCTAssertFalse(ToolStep.isStepMessage(ChatMessage(role: .assistant, content: "hello")))
+        XCTAssertTrue(ToolStep.isStepMessage(result("1", "read_file", "x")))
+        XCTAssertFalse(ToolStep.isStepMessage(result("1", "message_bot", "x")))
+    }
+}

@@ -109,10 +109,12 @@ struct ChatView: View {
     enum ChatItem: Identifiable {
         case message(ChatMessage)
         case collapsed(CollapsedConversation)
+        case tools(id: UUID, steps: [ToolStep])
         var id: UUID {
             switch self {
             case .message(let m): return m.id
             case .collapsed(let c): return c.id
+            case .tools(let id, _): return id
             }
         }
         var lastMessage: ChatMessage? {
@@ -165,6 +167,33 @@ struct ChatView: View {
         return items
     }
 
+    /// Runs of tool calls, approvals and results become one group. An approval still waiting for you stays on its own.
+    static func groupTools(_ items: [ChatItem], pending: Set<UUID>) -> [ChatItem] {
+        var out: [ChatItem] = []
+        var run: [ChatMessage] = []
+        func flush() {
+            guard let first = run.first else { return }
+            let steps = ToolStep.build(from: run)
+            if !steps.isEmpty { out.append(.tools(id: first.id, steps: steps)) }
+            run = []
+        }
+        for item in items {
+            guard case .message(let m) = item, ToolStep.isStepMessage(m) else {
+                flush(); out.append(item); continue
+            }
+            if m.kind == .approval, pending.contains(m.id) {
+                // The call message just before it is what the card already describes.
+                if let id = m.approval?.toolCallID, let last = run.last, last.role == .assistant,
+                   last.toolCalls?.contains(where: { $0.id == id }) == true { run.removeLast() }
+                flush(); out.append(item)
+            } else {
+                run.append(m)
+            }
+        }
+        flush()
+        return out
+    }
+
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -178,9 +207,13 @@ struct ChatView: View {
                         .padding(.top, 60)
                     }
                     let visible = chat.messages.filter { !Self.rendersNothing($0) }
-                    let items = Self.collapseConversations(visible)
+                    let items = Self.groupTools(Self.collapseConversations(visible), pending: Set(chat.pendingApprovalIDs))
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         switch item {
+                        case .tools(_, let steps):
+                            ToolGroupRow(steps: steps, live: chat.isStreaming && index == items.count - 1)
+                                .padding(.top, index == 0 ? 0 : 6)
+                                .id(item.id)
                         case .collapsed(let convo):
                             CollapsedConversationRow(convo: convo, me: chat.bot, bots: model.bots) { task in
                                 ui.teamFeed = TeamFeedRequest(focus: task)
@@ -408,29 +441,77 @@ struct ToolResultRow: View {
         return c.hasPrefix("Not posted") || c.hasPrefix("Not run") || c.hasPrefix("Error")
     }
 
-    /// One short, plain line for a tool's result.
-    static func summary(tool: String?, result: String) -> String {
-        let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch tool {
-        case "post_to_group":
-            if text.hasPrefix("Posted"), let q1 = text.firstIndex(of: "\""),
-               let q2 = text[text.index(after: q1)...].firstIndex(of: "\"") {
-                let group = String(text[text.index(after: q1)..<q2])
-                if let r = text.range(of: "asked "), let end = text.range(of: " to answer") {
-                    return "Posted in \(group) and asked \(text[r.upperBound..<end.lowerBound]) to reply there"
-                }
-                return "Posted in \(group)"
-            }
-            if text.hasPrefix("Not posted: ") { return "Couldn't post: " + text.dropFirst("Not posted: ".count) }
-        case "set_thinking":
-            if let r = text.range(of: "Thinking set to "), let end = text[r.upperBound...].firstIndex(where: { !$0.isLetter }) {
-                return "Thinking set to \(text[r.upperBound..<end]) for this reply"
-            }
-        default: break
+    static func summary(tool: String?, result: String) -> String { ToolSummary.line(tool: tool, result: result) }
+}
+
+/// A run of tool steps as one quiet line that opens to the individual steps.
+struct ToolGroupRow: View {
+    let steps: [ToolStep]
+    let live: Bool
+    @State private var open = false
+    @State private var openStep: String?
+
+    private var header: String {
+        let names = steps.reduce(into: [String]()) { acc, s in
+            let n = ToolSummary.friendly(s.toolName)
+            if !acc.contains(n) { acc.append(n) }
         }
-        let name = (tool ?? "tool").replacingOccurrences(of: "_", with: " ")
-        let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        return first.isEmpty ? name : "\(name): \(first)"
+        let list = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? "…" : "")
+        if live, steps.contains(where: \.isRunning) { return "Working · \(steps.count) steps · \(list)" }
+        return "Used \(steps.count) tools · \(list)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if steps.count == 1, let only = steps.first {
+                stepRow(only)
+            } else {
+                Button { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: steps.contains(where: \.failed) ? "exclamationmark.circle" : "wrench.and.screwdriver")
+                            .font(.system(size: 11))
+                        Text(header).lineLimit(1)
+                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if open {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(steps) { stepRow($0) }
+                    }
+                    .padding(.leading, 17)
+                }
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(MeepleTheme.muted)
+        .padding(.leading, 4)
+    }
+
+    private func stepRow(_ step: ToolStep) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { openStep = openStep == step.id ? nil : step.id } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: step.failed ? "exclamationmark.circle" : (step.isRunning ? "ellipsis.circle" : "checkmark.circle"))
+                        .font(.system(size: 11))
+                    Text(step.line).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if openStep == step.id {
+                Text(step.result ?? step.label)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .lineLimit(30)
+                    .textSelection(.enabled)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+            }
+        }
     }
 }
 
