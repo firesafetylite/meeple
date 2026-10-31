@@ -21,9 +21,9 @@ public struct BotAvatar: View {
     let colorHex: String
     let icon: MeepleIcon
     var size: CGFloat
-    /// nil: a still face. false: idle, still alive (breathing, glancing, the odd hop). true: working, bouncy and busy.
+    /// nil or false: a still face (idle, no clock running). true: working, lively and bouncy.
     var awake: Bool?
-    /// A paused bot dozes: eyes shut, only slow breathing.
+    /// A paused bot dozes: still, eyes shut (where the avatar shows live state).
     var sleeping: Bool
     /// Makes each bot move differently from the others.
     var seed: UInt64
@@ -63,6 +63,7 @@ public struct BotAvatar: View {
     @State private var blendTo: Double = 0
     @State private var changedAt: Date = .distantPast
     @State private var seeded = false
+    @State private var running = false
 
     private func blend(at now: Date) -> Double {
         let f = max(0, min(1, now.timeIntervalSince(changedAt) / Self.transition))
@@ -70,54 +71,62 @@ public struct BotAvatar: View {
         return blendFrom + (blendTo - blendFrom) * e
     }
 
-    /// The pose at time `t`: idle and working motion mixed by `busy` (0 idle, 1 working).
+    /// The pose at time `t`. `busy` 0 is idle: exactly the rest pose (still, eyes open). 1 is working: the full
+    /// lively motion. In between (the 0.8s ramp up or down) the motion grows from, or settles back to, rest.
     public static func pose(for body: MeepleIcon.Body, at t: Double, seed: UInt64, busy: Double,
-                            sleeping: Bool = false, reduceMotion: Bool = false) -> GazePose {
-        if sleeping {
-            var g = Gaze.sample(for: body, at: t * 0.5, seed: seed, energy: Gaze.idle).damped(0.12)
-            g.openness = 0
-            return g
-        }
-        var g: GazePose
-        if busy <= 0 { g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.idle) }
-        else if busy >= 1 { g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.busy) }
-        else {
-            g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.idle)
-                .mixed(with: Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.busy), busy)
-        }
+                            reduceMotion: Bool = false) -> GazePose {
+        let k = max(0, min(1, busy))
+        guard k > 0 else { return GazePose() }
+        var g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.busy)
         // Reduce Motion: blinks and a faint drift only.
         if reduceMotion { g = g.damped(0.12) }
-        return g
+        var out = g.damped(k)
+        out.openness = 1 + (g.openness - 1) * CGFloat(k)
+        return out
     }
 
     public var body: some View {
         let (fill, face) = Self.fill(for: colorHex)
-        if awake == nil {
-            MeepleIconView(icon: icon, color: fill, faceColor: face)
+        if awake == nil || sleeping || (!running && blendTo == 0) {
+            // Idle, paused or a plain picture: a still face, and no clock running. Paused bots doze with eyes shut.
+            MeepleIconView(icon: icon, color: fill, faceColor: face, eyeOpenness: awake != nil && sleeping ? 0 : nil)
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
+                .onAppear(perform: start)
+                .onChange(of: awake) { _, now in change(now) }
         } else {
-            // Idle and working are one animation: the bot speeds up into work (and calms back down) gradually.
-            TimelineView(.animation(minimumInterval: reduceMotion || sleeping ? 1.0 / 20 : 1.0 / 60)) { context in
+            // Working: the full motion, ramping up over 0.8s and back down to rest when the bot finishes.
+            TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 20 : 1.0 / 60, paused: !running)) { context in
                 let g = Self.pose(for: icon.body, at: context.date.timeIntervalSinceReferenceDate, seed: seed,
-                                  busy: blend(at: context.date), sleeping: sleeping, reduceMotion: reduceMotion)
+                                  busy: blend(at: context.date), reduceMotion: reduceMotion)
                 PosedAvatar(icon: icon, fill: fill, face: face, size: size, pose: g)
             }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-            .onAppear {
-                guard !seeded else { return }
-                seeded = true
-                blendFrom = awake == true ? 1 : 0
-                blendTo = blendFrom
-            }
-            .onChange(of: awake) { _, now in
-                guard let now else { return }
-                let t = Date()
-                blendFrom = blend(at: t)
-                blendTo = now ? 1 : 0
-                changedAt = t
-            }
+            .onAppear(perform: start)
+            .onChange(of: awake) { _, now in change(now) }
+        }
+    }
+
+    private func start() {
+        guard !seeded else { return }
+        seeded = true
+        blendFrom = awake == true ? 1 : 0
+        blendTo = blendFrom
+        running = awake == true
+    }
+
+    private func change(_ now: Bool?) {
+        let active = now == true
+        let t = Date()
+        blendFrom = blend(at: t)
+        blendTo = active ? 1 : 0
+        changedAt = t
+        if active { running = true; return }
+        // Settle back to rest, then stop the clock.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Self.transition + 0.1))
+            if awake != true { running = false }
         }
     }
 }

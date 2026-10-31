@@ -52,12 +52,12 @@ final class GazeTests: XCTestCase {
         }
     }
 
-    /// Between two big moves the head still moves: no half-second stretch is ever still.
+    /// While active, between two big moves the head still moves: no half-second stretch is ever still.
     func testAlwaysAlive() {
         for body in bodies {
             for start in stride(from: 300.0, to: 360, by: 0.5) {
-                let a = Gaze.sample(for: body, at: start, seed: 6, energy: Gaze.idle)
-                let b = Gaze.sample(for: body, at: start + 0.5, seed: 6, energy: Gaze.idle)
+                let a = BotAvatar.pose(for: body, at: start, seed: 6, busy: 1)
+                let b = BotAvatar.pose(for: body, at: start + 0.5, seed: 6, busy: 1)
                 let moved = abs(a.tilt - b.tilt) + abs(Double(a.squash - b.squash)) * 100
                     + abs(Double(a.offset.width - b.offset.width)) + abs(Double(a.sway.width - b.sway.width)) + abs(Double(a.sway.height - b.sway.height))
                 XCTAssertGreaterThan(moved, 0.3, "\(body) froze at \(start)")
@@ -99,13 +99,33 @@ final class GazeTests: XCTestCase {
         }
     }
 
-    func testReduceMotionAndSleepAreNearlyStill() {
+    func testReduceMotionIsNearlyStill() {
         for i in 0..<2000 {
-            let t = 50 + Double(i) * 0.05
-            let r = BotAvatar.pose(for: .ghost, at: t, seed: 2, busy: 1, reduceMotion: true)
+            let r = BotAvatar.pose(for: .ghost, at: 50 + Double(i) * 0.05, seed: 2, busy: 1, reduceMotion: true)
             XCTAssertLessThan(abs(r.tilt), 4); XCTAssertLessThan(abs(r.sway.height), 1)
-            let s = BotAvatar.pose(for: .ghost, at: t, seed: 2, busy: 0, sleeping: true)
-            XCTAssertEqual(s.openness, 0); XCTAssertLessThan(abs(s.tilt), 4)
+        }
+    }
+
+    /// Idle bots do not move at all: the rest pose at any time, eyes open.
+    func testIdleIsTheRestPose() {
+        for body in bodies {
+            for i in 0..<500 {
+                let t = Double(i) * 0.37
+                XCTAssertEqual(BotAvatar.pose(for: body, at: t, seed: 7, busy: 0), GazePose())
+                XCTAssertEqual(BotAvatar.pose(for: body, at: t, seed: 7, busy: 0, reduceMotion: true), GazePose())
+            }
+        }
+    }
+
+    /// While active (and mid-ramp) the avatar moves; it eases from rest to full motion.
+    func testActiveMovesAndRampsFromRest() {
+        for body in bodies {
+            var maxTilt = 0.0
+            for i in 0..<2000 { maxTilt = max(maxTilt, abs(BotAvatar.pose(for: body, at: 900 + Double(i) * 0.05, seed: 7, busy: 1).tilt)) }
+            XCTAssertGreaterThan(maxTilt, 14, "\(body) barely moves while active")
+            let full = BotAvatar.pose(for: body, at: 901, seed: 7, busy: 1)
+            let half = BotAvatar.pose(for: body, at: 901, seed: 7, busy: 0.5)
+            XCTAssertEqual(half.tilt, full.tilt * 0.5, accuracy: 1e-9)
         }
     }
 

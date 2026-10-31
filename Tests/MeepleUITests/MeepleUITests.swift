@@ -178,7 +178,7 @@ final class MeepleUITests: XCTestCase {
                     Rectangle().fill(Color.white.opacity(0.3)).frame(width: 1, height: 80)
                     ForEach(Array(extremes.enumerated()), id: \.offset) { _, g in cell(body, g, 56) }
                     ForEach(Array(times.prefix(4).enumerated()), id: \.offset) { _, t in
-                        cell(body, BotAvatar.pose(for: body, at: t + 1, seed: UInt64(i + 1), busy: 0), 28)
+                        cell(body, BotAvatar.pose(for: body, at: t + 1, seed: UInt64(i + 1), busy: 1), 28)
                     }
                 }
             }
