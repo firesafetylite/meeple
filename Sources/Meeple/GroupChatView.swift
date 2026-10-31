@@ -28,6 +28,7 @@ struct GroupChatView: View {
             }
             messagesList
             MentionPicker(draft: $chat.draft, candidates: chat.members)
+            ReplyStrip(quote: chat.replyingTo) { chat.replyingTo = nil }
             PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
             composer
         }
@@ -79,7 +80,9 @@ struct GroupChatView: View {
                     ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
                         let prev = index > 0 ? chat.messages[index - 1] : nil
                         let sameSender = prev?.senderBotID == message.senderBotID && prev?.isError == message.isError
-                        GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender, imagesFolder: chat.imagesFolder)
+                        GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender, imagesFolder: chat.imagesFolder,
+                                        onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
+                                        onReply: message.isError ? nil : { chat.startReply(to: message) })
                             .padding(.top, index == 0 ? 0 : (sameSender ? 3 : 12))
                             .id(message.id)
                     }
@@ -166,6 +169,8 @@ struct GroupMessageRow: View {
     let bot: Bot?
     let showSender: Bool
     var imagesFolder: URL?
+    var onReact: ((String) -> Void)?
+    var onReply: (() -> Void)?
 
     var body: some View {
         if message.isUser && !message.isError {
@@ -174,11 +179,16 @@ struct GroupMessageRow: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
                     if !message.text.isEmpty {
-                        MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12))
-                            .padding(.horizontal, 13).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, color: MeepleTheme.onAccent) }
+                            MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                        }
+                        .padding(.horizontal, 13).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
                     }
+                    if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
+                .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else if message.isUser {
@@ -209,7 +219,9 @@ struct GroupMessageRow: View {
                     }
                     .padding(.horizontal, 13).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
+                    if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
+                .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
                 Spacer(minLength: 50)
             }

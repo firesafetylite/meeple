@@ -19,6 +19,7 @@ struct ChatView: View {
             if model.isPaused { pausedBanner } else if chat.isPaused { botPausedBanner }
             messagesList
             MentionPicker(draft: $chat.draft, candidates: model.bots.filter { $0.id != chat.bot.id })
+            ReplyStrip(quote: chat.replyingTo) { chat.replyingTo = nil }
             PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
             composer
         }
@@ -201,7 +202,9 @@ struct ChatView: View {
                                 } else if message.role == .tool {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
-                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder)
+                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder,
+                                                  onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
+                                                  onReply: message.isError ? nil : { chat.startReply(to: message) })
                                 }
                             }
                             .padding(.top, index == 0 ? 0 : (prev == nil || prevIsUser == isUser ? 0 : 10))
@@ -283,6 +286,8 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: ChatMessage
     var imagesFolder: URL?
+    var onReact: ((String) -> Void)?
+    var onReply: (() -> Void)?
 
     var body: some View {
         if message.role == .user {
@@ -291,17 +296,23 @@ struct MessageBubble: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
                     if !message.content.isEmpty || (message.images ?? []).isEmpty {
-                        MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
-                                     codeBackground: MeepleTheme.onAccent.opacity(0.12))
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, color: MeepleTheme.onAccent) }
+                            MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
+                                         codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
                     }
+                    if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
+                .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else {
             HStack {
+              VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 6) {
                     if !message.content.isEmpty || message.toolCalls == nil {
                         if message.content.isEmpty && !message.isError {
@@ -328,7 +339,10 @@ struct MessageBubble: View {
                 .padding(.horizontal, 13)
                 .padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
-                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+                if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
+              }
+              .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply)
+              .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
                 Spacer(minLength: 50)
             }
         }

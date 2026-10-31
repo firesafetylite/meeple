@@ -24,6 +24,8 @@ public final class ChatViewModel: ObservableObject {
     public private(set) var currentMentions: [Bot] = []
     /// Pictures attached to the message being written (sent with the next message).
     @Published public private(set) var pendingImages: [ImageAttachment] = []
+    /// The message the one being written replies to.
+    @Published public var replyingTo: ReplyQuote?
     public var imagesFolder: URL { storage.imagesFolder(botID: bot.id) }
     /// Routes `message_bot`. Without a router (or with no allowed teammates) the tool is not offered.
     public weak var router: TeamRouter?
@@ -148,6 +150,7 @@ public final class ChatViewModel: ObservableObject {
                 continue
             case .user:
                 if m.content.isEmpty && (m.images ?? []).isEmpty { continue }
+                if let quote = m.replyTo { m.content = quote.promptPrefix + m.content }
                 if let team = m.team {
                     m.content = Self.wrapBotMessage(m.content, from: team.otherBotName, taskID: team.taskID)
                     m.team = nil
@@ -156,6 +159,21 @@ public final class ChatViewModel: ObservableObject {
             out.append(m)
         }
         return ImageStore.forSending(out, folder: imagesFolder)
+    }
+
+    // MARK: Replies and reactions
+
+    /// Starts a reply to `message`; the quote shows above the box and goes with the next message.
+    public func startReply(to message: ChatMessage) {
+        let name = message.role == .user ? "You" : bot.name
+        replyingTo = ReplyQuote.make(name: name, text: message.content, hasPictures: !(message.images ?? []).isEmpty)
+    }
+
+    /// Sets (or, if it is the same emoji, clears) the user's reaction to a message.
+    public func react(to id: UUID, with emoji: String) {
+        guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[i].reaction = messages[i].reaction == emoji ? nil : emoji
+        persist()
     }
 
     // MARK: Pictures
@@ -200,7 +218,9 @@ public final class ChatViewModel: ObservableObject {
         router?.userMentioned(currentMentions.map(\.id), task: task.taskID)
         let attached = pendingImages
         pendingImages = []
-        messages.append(ChatMessage(role: .user, content: text, images: attached.isEmpty ? nil : attached))
+        let quote = replyingTo
+        replyingTo = nil
+        messages.append(ChatMessage(role: .user, content: text, images: attached.isEmpty ? nil : attached, replyTo: quote))
         persist()
         isStreaming = true
         replyTask = Task { [weak self] in await self?.runReply() }

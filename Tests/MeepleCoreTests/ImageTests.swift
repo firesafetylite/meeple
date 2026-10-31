@@ -190,3 +190,94 @@ final class ThinkingToolTests: XCTestCase {
         XCTAssertNotNil(ThinkingLevel.low.promptGuidance(model: "grok-4"))
     }
 }
+
+@MainActor
+final class ReplyAndReactionTests: XCTestCase {
+    var root: URL!
+    override func setUp() async throws { root = try makeTempRoot() }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    func testQuoteIsOneShortLine() {
+        let q = ReplyQuote.make(name: "Ann", text: "line one\nline two")!
+        XCTAssertEqual(q.text, "line one line two")
+        let long = ReplyQuote.make(name: "Ann", text: String(repeating: "word ", count: 80))!
+        XCTAssertLessThanOrEqual(long.text.count, ReplyQuote.maxLength + 1)
+        XCTAssertTrue(long.text.hasSuffix("…"))
+        XCTAssertEqual(ReplyQuote.make(name: "Ann", text: "", hasPictures: true)?.text, "Picture")
+        XCTAssertNil(ReplyQuote.make(name: "Ann", text: "  "))
+    }
+
+    func testReplyIsSavedAndTheModelSeesWhichMessageWasMeant() async throws {
+        let rec = RecordingProvider(pieces: ["ok"])
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in rec }
+        let bot = try app.createBot(name: "Ann", job: "")
+        let chat = app.chat(for: bot.id)!
+        chat.provider = rec
+        chat.send(text: "first")
+        await chat.waitForReply()
+        let answer = chat.messages.last { $0.role == .assistant }!
+        chat.startReply(to: answer)
+        XCTAssertEqual(chat.replyingTo?.name, "Ann")
+        chat.send(text: "and this?")
+        XCTAssertNil(chat.replyingTo)
+        await chat.waitForReply()
+        let sent = rec.requests.last!.messages.last { $0.role == .user }!
+        XCTAssertTrue(sent.content.hasPrefix("(In reply to Ann: “ok”)"))
+        XCTAssertTrue(sent.content.hasSuffix("and this?"))
+        // The chat itself keeps the plain text plus the quote.
+        let mine = chat.messages.last { $0.role == .user }!
+        XCTAssertEqual(mine.content, "and this?")
+        XCTAssertEqual(mine.replyTo?.text, "ok")
+        XCTAssertEqual(try app.storage.loadMessages(botID: bot.id).last { $0.role == .user }?.replyTo?.text, "ok")
+    }
+
+    func testReactionsToggleAndAreSaved() async throws {
+        let rec = RecordingProvider(pieces: ["hi"])
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in rec }
+        let bot = try app.createBot(name: "Ann", job: "")
+        let chat = app.chat(for: bot.id)!
+        chat.provider = rec
+        chat.send(text: "yo")
+        await chat.waitForReply()
+        let id = chat.messages.last { $0.role == .assistant }!.id
+        chat.react(to: id, with: "🎉")
+        XCTAssertEqual(chat.messages.first { $0.id == id }?.reaction, "🎉")
+        XCTAssertEqual(try app.storage.loadMessages(botID: bot.id).first { $0.id == id }?.reaction, "🎉")
+        chat.react(to: id, with: "👍")
+        XCTAssertEqual(chat.messages.first { $0.id == id }?.reaction, "👍")
+        chat.react(to: id, with: "👍")
+        XCTAssertNil(chat.messages.first { $0.id == id }?.reaction)
+        // Reactions never go to the model.
+        chat.react(to: id, with: "❤️")
+        chat.send(text: "again")
+        await chat.waitForReply()
+        XCTAssertFalse(rec.requests.last!.messages.contains { $0.content.contains("❤️") })
+    }
+
+    func testGroupReplyAndReaction() async throws {
+        let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        let a = try app.createBot(name: "Ann", job: "")
+        let b = try app.createBot(name: "Ben", job: "")
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id])
+        let chat = app.groupChat(for: g.id)!
+        chat.send(text: "hello")
+        await chat.waitUntilIdle()
+        let annMsg = chat.messages.first { $0.senderName == "Ann" }!
+        chat.startReply(to: annMsg)
+        chat.send(text: "@Ben what do you think?")
+        await chat.waitUntilIdle()
+        let benRequest = p.requests.last { $0.messages[0].content.contains("You are Ben,") }!
+        XCTAssertTrue(benRequest.messages.contains { $0.content.contains("(In reply to Ann: “Hi from Ann”)") })
+        chat.react(to: annMsg.id, with: "😂")
+        XCTAssertEqual(app.storage.loadGroupMessages(g.id).first { $0.id == annMsg.id }?.reaction, "😂")
+        XCTAssertEqual(app.storage.loadGroupMessages(g.id).last { $0.isUser }?.replyTo?.name, "Ann")
+    }
+
+    func testOldMessagesWithoutTheseFieldsStillLoad() throws {
+        let json = #"{"id":"11111111-1111-1111-1111-111111111111","role":"user","content":"hi","date":788918400}"#
+        let m = try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
+        XCTAssertNil(m.reaction)
+        XCTAssertNil(m.replyTo)
+    }
+}

@@ -25,12 +25,17 @@ public struct GroupMessage: Codable, Identifiable, Equatable, Sendable {
     public var date: Date
     public var isError: Bool
     public var images: [ImageAttachment]?
+    public var reaction: String?
+    public var replyTo: ReplyQuote?
 
     public var isUser: Bool { senderBotID == nil }
 
     public init(id: UUID = UUID(), senderBotID: UUID?, senderName: String, text: String,
-                date: Date = Date(), isError: Bool = false, images: [ImageAttachment]? = nil) {
+                date: Date = Date(), isError: Bool = false, images: [ImageAttachment]? = nil,
+                reaction: String? = nil, replyTo: ReplyQuote? = nil) {
         self.images = images
+        self.reaction = reaction
+        self.replyTo = replyTo
         self.id = id
         self.senderBotID = senderBotID
         self.senderName = senderName
@@ -130,6 +135,8 @@ public final class GroupChatViewModel: ObservableObject {
     @Published public private(set) var typing: [UUID] = []
     @Published public private(set) var isRunning = false
     @Published public private(set) var lastError: String?
+    /// The message the one being written replies to.
+    @Published public var replyingTo: ReplyQuote?
     /// Pictures attached to the message being written.
     @Published public private(set) var pendingImages: [ImageAttachment] = []
     public var imagesFolder: URL { storage.groupImagesFolder(group.id) }
@@ -166,7 +173,9 @@ public final class GroupChatViewModel: ObservableObject {
         lastError = nil
         let attached = pendingImages
         pendingImages = []
-        let message = GroupMessage(senderBotID: nil, senderName: "You", text: text, images: attached.isEmpty ? nil : attached)
+        let quote = replyingTo
+        replyingTo = nil
+        let message = GroupMessage(senderBotID: nil, senderName: "You", text: text, images: attached.isEmpty ? nil : attached, replyTo: quote)
         messages.append(message)
         persist(message)
         let first = Self.mentioned(in: text, among: members, excluding: nil)
@@ -179,6 +188,18 @@ public final class GroupChatViewModel: ObservableObject {
         let text = draft
         draft = ""
         send(text: text)
+    }
+
+    /// Starts a reply to `message`; the quote shows above the box and goes with the next message.
+    public func startReply(to message: GroupMessage) {
+        replyingTo = ReplyQuote.make(name: message.senderName, text: message.text, hasPictures: !(message.images ?? []).isEmpty)
+    }
+
+    /// Sets (or, if it is the same emoji, clears) the user's reaction to a message.
+    public func react(to id: UUID, with emoji: String) {
+        guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[i].reaction = messages[i].reaction == emoji ? nil : emoji
+        persist(messages[i])
     }
 
     @discardableResult
@@ -274,7 +295,7 @@ public final class GroupChatViewModel: ObservableObject {
             if m.senderBotID == bot.id {
                 wire.append(ChatMessage(role: .assistant, content: m.text))
             } else {
-                wire.append(ChatMessage(role: .user, content: "\(m.senderName): \(m.text)", images: m.images))
+                wire.append(ChatMessage(role: .user, content: "\(m.senderName): \(m.replyTo?.promptPrefix ?? "")\(m.text)", images: m.images))
             }
         }
         wire = ImageStore.forSending(wire, folder: imagesFolder)

@@ -215,6 +215,39 @@ public struct ApprovalInfo: Codable, Equatable, Sendable {
     }
 }
 
+/// The message a reply points at: who said it and a short excerpt, kept with the reply.
+public struct ReplyQuote: Codable, Equatable, Sendable {
+    public var name: String
+    public var text: String
+
+    public static let maxLength = 140
+
+    public init(name: String, text: String) {
+        self.name = name
+        self.text = text
+    }
+
+    /// A one-line excerpt of `text`, cut with an ellipsis if long. Nil when the message has no words to quote.
+    public static func make(name: String, text: String, hasPictures: Bool = false) -> ReplyQuote? {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        let body = flat.isEmpty ? (hasPictures ? "Picture" : "") : flat
+        guard !body.isEmpty else { return nil }
+        let cut = body.count > maxLength ? String(body.prefix(maxLength)).trimmingCharacters(in: .whitespaces) + "…" : body
+        return ReplyQuote(name: name, text: cut)
+    }
+
+    /// What the model sees in front of a reply, so it knows which message was meant.
+    public var promptPrefix: String { "(In reply to \(name): “\(text)”)\n\n" }
+}
+
+/// The reaction emoji offered first in the message menu.
+public enum Reactions {
+    public static let quick = ["👍", "👎", "❤️", "😂", "🎉"]
+    public static let more = ["😮", "😢", "🙏", "🔥", "👏", "🤔", "👀", "✅", "❌", "💯", "😅", "🙌",
+                              "😍", "🤯", "😎", "💡", "⚠️", "🚀", "🐛", "☕️"]
+}
+
 public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var role: ChatRole
@@ -235,6 +268,10 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public var team: TeamInfo?
     /// Pictures the user attached (files next to the chat; see `ImageStore`).
     public var images: [ImageAttachment]?
+    /// The user's emoji reaction to this message, if any.
+    public var reaction: String?
+    /// The message this one replies to (user messages only).
+    public var replyTo: ReplyQuote?
 
     /// True for a message another bot sent through the router (never from the user).
     public var isFromBot: Bool { role == .user && team != nil && kind == .text }
@@ -242,9 +279,11 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public init(id: UUID = UUID(), role: ChatRole, content: String, date: Date = Date(), isError: Bool = false,
                 kind: MessageKind = .text, toolCalls: [ToolCall]? = nil, toolCallID: String? = nil,
                 toolName: String? = nil, approval: ApprovalInfo? = nil, team: TeamInfo? = nil,
-                images: [ImageAttachment]? = nil) {
+                images: [ImageAttachment]? = nil, reaction: String? = nil, replyTo: ReplyQuote? = nil) {
         self.team = team
         self.images = images
+        self.reaction = reaction
+        self.replyTo = replyTo
         self.id = id
         self.role = role
         self.content = content
@@ -271,6 +310,8 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
         approval = try c.decodeIfPresent(ApprovalInfo.self, forKey: .approval)
         team = try c.decodeIfPresent(TeamInfo.self, forKey: .team)
         images = try c.decodeIfPresent([ImageAttachment].self, forKey: .images)
+        reaction = try c.decodeIfPresent(String.self, forKey: .reaction)
+        replyTo = try c.decodeIfPresent(ReplyQuote.self, forKey: .replyTo)
     }
 }
 
