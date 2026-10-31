@@ -9,8 +9,8 @@ final class GazeTests: XCTestCase {
         for body in bodies {
             XCTAssertEqual(Gaze.sample(for: body, at: 12.3, seed: 5), Gaze.sample(for: body, at: 12.3, seed: 5))
         }
-        let a = (0..<200).map { Gaze.sample(for: .star, at: Double($0) * 0.1, seed: 1).tilt }
-        let b = (0..<200).map { Gaze.sample(for: .star, at: Double($0) * 0.1, seed: 2).tilt }
+        let a = (0..<200).map { Gaze.sample(for: .flower, at: Double($0) * 0.1, seed: 1).tilt }
+        let b = (0..<200).map { Gaze.sample(for: .flower, at: Double($0) * 0.1, seed: 2).tilt }
         XCTAssertNotEqual(a, b)
     }
 

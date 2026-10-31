@@ -124,8 +124,8 @@ final class MeepleUITests: XCTestCase {
         let big = VStack(spacing: 14) {
             ForEach(0..<3, id: \.self) { row in
                 HStack(spacing: 14) {
-                    ForEach(0..<4, id: \.self) { col in
-                        let i = row * 4 + col
+                    ForEach(0..<3, id: \.self) { col in
+                        let i = row * 3 + col
                         VStack(spacing: 4) {
                             BotAvatar(colorHex: colors[(i % (colors.count - 1)) + 1], icon: MeepleIcon(body: bodies[i]).string, size: 128)
                             Text(bodies[i].label).font(.system(size: 12)).foregroundStyle(.white)

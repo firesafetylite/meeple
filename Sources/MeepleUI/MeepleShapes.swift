@@ -3,8 +3,8 @@ import AppKit
 import MeepleCore
 
 /// Bot heads and faces, drawn in a 48x48 box (y down). Every head is one flat color with the same
-/// minimal sleepy face as the Meeple mascot: half-closed lid eyes and a small mouth. Each head shape
-/// tunes the face a little (spacing, droop, mouth) so bots look related but not the same.
+/// minimal sleepy face as the Meeple mascot: half-closed lid eyes and the same small smile. Each head shape
+/// places the face (spacing, eye size, height) so it sits well inside that head.
 public enum MeepleGeometry {
     static func c(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGRect { CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2) }
     static func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
@@ -50,12 +50,6 @@ public enum MeepleGeometry {
         case .round:
             // A slightly squished circle, like the mascot.
             path.addEllipse(in: CGRect(x: 4, y: 5.5, width: 40, height: 37))
-        case .blob:
-            // Lumpy and lopsided: a big ear-like bump top right, two lobes below, dents between.
-            return smoothClosed([p(9, 12), p(21, 7), p(31, 11), p(42, 5), p(45, 18), p(39, 28), p(43, 39),
-                                 p(31, 43), p(20, 39), p(9, 44), p(3, 32), p(7, 23)])
-        case .triangle:
-            return roundedPolygon([p(24, 3.5), p(45, 42.5), p(3, 42.5)], radii: [8, 8, 8])
         case .square:
             path.addRoundedRect(in: CGRect(x: 5, y: 5, width: 38, height: 38), cornerSize: CGSize(width: 8, height: 8), style: .continuous)
         case .cat:
@@ -88,9 +82,6 @@ public enum MeepleGeometry {
             path.addCurve(to: p(8, 29), control1: p(15.2, 45), control2: p(8, 38.8))
             path.addCurve(to: p(24, 3), control1: p(8, 19), control2: p(18, 11))
             path.closeSubpath()
-        case .star:
-            let pts = ring(center: p(24, 26), radii: [23, 11.5, 23, 11.5, 23, 11.5, 23, 11.5, 23, 11.5])
-            return roundedPolygon(pts, radii: [3.5, 2.5])
         case .flower:
             path.addEllipse(in: c(24, 25, 12.5))
             for q in ring(center: p(24, 25), radii: Array(repeating: 13.5, count: 5)) { path.addEllipse(in: c(q.x, q.y, 8.5)) }
@@ -104,16 +95,6 @@ public enum MeepleGeometry {
         return path
     }
 
-    /// The small mouth under the eyes.
-    public enum Mouth: Equatable, Sendable {
-        /// A short curve that lifts on one side (+1 lifts right, -1 lifts left). The mascot's.
-        case smirk(CGFloat)
-        case smile
-        case flat
-        /// A small round "o".
-        case o
-    }
-
     /// How a head's face is laid out. Units are the 48-unit box.
     public struct Face: Equatable, Sendable {
         /// Midpoint between the eyes.
@@ -125,8 +106,7 @@ public enum MeepleGeometry {
         public var lid: CGFloat
         /// The right eye sits this much lower than the left (a little asymmetry).
         public var tilt: CGFloat
-        public var mouth: Mouth
-        /// Mouth position relative to `center`.
+        /// Smile position relative to `center`.
         public var mouthOffset: CGSize
         /// How much of the look-around shift this head has room for (small heads keep the face in).
         public var room: CGFloat
@@ -134,23 +114,20 @@ public enum MeepleGeometry {
 
     public static func face(_ body: MeepleIcon.Body) -> Face {
         func f(_ cx: CGFloat, _ cy: CGFloat, gap: CGFloat, w: CGFloat, lid: CGFloat, tilt: CGFloat = 0,
-               mouth: Mouth, mx: CGFloat = 0, my: CGFloat, room: CGFloat) -> Face {
-            Face(center: p(cx, cy), gap: gap, eyeWidth: w, lid: lid, tilt: tilt, mouth: mouth,
+               mx: CGFloat = 0, my: CGFloat, room: CGFloat) -> Face {
+            Face(center: p(cx, cy), gap: gap, eyeWidth: w, lid: lid, tilt: tilt,
                  mouthOffset: CGSize(width: mx, height: my), room: room)
         }
         switch body {
-        case .round:    return f(23.5, 22.5, gap: 6.5, w: 5.6, lid: 3.0, mouth: .smirk(1), mx: 3, my: 8.5, room: 0.8)
-        case .blob:     return f(23, 24, gap: 6.5, w: 5.4, lid: 3.4, tilt: -0.6, mouth: .smile, my: 7.5, room: 0.5)
-        case .triangle: return f(24, 30, gap: 5.5, w: 4.8, lid: 2.6, mouth: .flat, mx: 0.8, my: 6.5, room: 0.4)
-        case .square:   return f(24, 22, gap: 7.5, w: 6, lid: 2.4, mouth: .flat, my: 8.5, room: 0.75)
-        case .cat:      return f(24, 27, gap: 7, w: 5.6, lid: 3.0, mouth: .smirk(1), mx: 1.5, my: 7.5, room: 0.6)
-        case .pill:     return f(24, 22.5, gap: 7.5, w: 5.6, lid: 2.8, mouth: .smile, my: 6.5, room: 0.4)
-        case .diamond:  return f(24, 22, gap: 5.5, w: 5.0, lid: 3.0, mouth: .o, my: 7.5, room: 0.35)
-        case .mushroom: return f(24, 15.5, gap: 7, w: 5.4, lid: 3.0, mouth: .smirk(-1), mx: -1.5, my: 6.5, room: 0.35)
-        case .drop:     return f(24, 29.5, gap: 6, w: 5.2, lid: 3.2, mouth: .smile, my: 7, room: 0.4)
-        case .star:     return f(24, 24.5, gap: 4.3, w: 4.0, lid: 2.4, mouth: .o, my: 5.5, room: 0.2)
-        case .flower:   return f(24, 23.5, gap: 5.5, w: 4.8, lid: 3.0, mouth: .smirk(1), mx: 1, my: 7, room: 0.4)
-        case .ghost:    return f(24, 22, gap: 6, w: 5.2, lid: 3.6, mouth: .o, my: 8, room: 0.45)
+        case .round:    return f(23.5, 22.5, gap: 6.5, w: 5.6, lid: 3.0, my: 8.5, room: 0.8)
+        case .square:   return f(24, 22, gap: 7.5, w: 6, lid: 2.4, my: 8.5, room: 0.75)
+        case .cat:      return f(24, 27, gap: 7, w: 5.6, lid: 3.0, my: 7.5, room: 0.6)
+        case .pill:     return f(24, 22.5, gap: 7.5, w: 5.6, lid: 2.8, my: 6.5, room: 0.4)
+        case .diamond:  return f(24, 22, gap: 5.5, w: 5.0, lid: 3.0, my: 7.5, room: 0.35)
+        case .mushroom: return f(24, 15.5, gap: 7, w: 5.4, lid: 3.0, my: 6.5, room: 0.35)
+        case .drop:     return f(24, 29.5, gap: 6, w: 5.2, lid: 3.2, my: 7, room: 0.4)
+        case .flower:   return f(24, 23.5, gap: 5.5, w: 4.8, lid: 3.0, my: 7, room: 0.4)
+        case .ghost:    return f(24, 22, gap: 6, w: 5.2, lid: 3.6, my: 8, room: 0.45)
         }
     }
 
@@ -179,25 +156,14 @@ public enum MeepleGeometry {
         return path
     }
 
-    /// The mouth as a stroked line, and (for "o") a filled dot.
-    public static func mouth(_ body: MeepleIcon.Body) -> (stroke: Path, fill: Path) {
+    /// The smile: a short, gentle upward curve centered under the eyes (stroked). Same on every head.
+    public static func mouth(_ body: MeepleIcon.Body) -> Path {
         let f = face(body)
         let mx = f.center.x + f.mouthOffset.width, my = f.center.y + f.mouthOffset.height
-        var s = Path(), fill = Path()
-        switch f.mouth {
-        case .smirk(let dir):
-            s.move(to: p(mx - 2.8 * dir, my))
-            s.addQuadCurve(to: p(mx + 2.8 * dir, my - 0.9), control: p(mx - 0.2 * dir, my + 2.3))
-        case .smile:
-            s.move(to: p(mx - 3.2, my))
-            s.addQuadCurve(to: p(mx + 3.2, my), control: p(mx, my + 2.8))
-        case .flat:
-            s.move(to: p(mx - 2.6, my))
-            s.addQuadCurve(to: p(mx + 2.6, my + 0.2), control: p(mx, my + 1.0))
-        case .o:
-            fill.addEllipse(in: CGRect(x: mx - 1.7, y: my - 1.4, width: 3.4, height: 3.6))
-        }
-        return (s, fill)
+        var s = Path()
+        s.move(to: p(mx - 3.0, my))
+        s.addQuadCurve(to: p(mx + 3.0, my), control: p(mx, my + 2.6))
+        return s
     }
 
     /// Each face part's area (strokes included), before any look-around shift: left eye, right eye, mouth.
@@ -206,8 +172,7 @@ public enum MeepleGeometry {
         var parts = eyeCenters(body).map { c in
             CGRect(x: c.x - f.eyeWidth / 2 - e, y: c.y - e, width: f.eyeWidth + 2 * e, height: f.lid + 2 * e)
         }
-        if !m.stroke.isEmpty { parts.append(m.stroke.boundingRect.insetBy(dx: -mouthLineWidth / 2, dy: -mouthLineWidth / 2)) }
-        if !m.fill.isEmpty { parts.append(m.fill.boundingRect) }
+        parts.append(m.boundingRect.insetBy(dx: -mouthLineWidth / 2, dy: -mouthLineWidth / 2))
         return parts
     }
 
@@ -258,16 +223,14 @@ public struct MeepleIconView: View {
             let eyes = MeepleGeometry.eyes(b, open: eyeOpenness ?? 1).applying(shift).applying(t)
             ctx.fill(eyes, with: ink)
             ctx.stroke(eyes, with: ink, style: StrokeStyle(lineWidth: MeepleGeometry.eyeLineWidth * t.a, lineCap: .round, lineJoin: .round))
-            let m = MeepleGeometry.mouth(b)
-            ctx.stroke(m.stroke.applying(shift).applying(t), with: ink,
+            ctx.stroke(MeepleGeometry.mouth(b).applying(shift).applying(t), with: ink,
                        style: StrokeStyle(lineWidth: MeepleGeometry.mouthLineWidth * t.a, lineCap: .round, lineJoin: .round))
-            ctx.fill(m.fill.applying(shift).applying(t), with: ink)
         }
         .accessibilityHidden(true)
     }
 }
 
-/// The Meeple mascot: a soft lavender round head with a sleepy, deadpan face. Draws at any size.
+/// The Meeple mascot: a soft lavender round head with a sleepy, smiling face. Draws at any size.
 public struct MascotFace: View {
     public static let lavender = Color(red: 0xA9 / 255, green: 0x9B / 255, blue: 0xF7 / 255)
     public static let ink = MeepleTheme.faceInk

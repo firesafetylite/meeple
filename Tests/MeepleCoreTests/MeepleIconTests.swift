@@ -9,12 +9,12 @@ final class MeepleIconTests: XCTestCase {
         XCTAssertNotEqual(MeepleIcon.migrate("sparkles").body, MeepleIcon.migrate("brain").body)
         XCTAssertEqual(MeepleIcon.default, MeepleIcon(body: .round, eyes: .pills))
         // First-set shapes come back as their head of the same name, or the closest one, keeping the eyes.
-        XCTAssertEqual(MeepleIcon.migrate("meeple:triangle:wink"), MeepleIcon(body: .triangle, eyes: .wink))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:square:wink"), MeepleIcon(body: .square, eyes: .wink))
         XCTAssertEqual(MeepleIcon.migrate("meeple:drop:dots").body, .drop)
         XCTAssertEqual(MeepleIcon.migrate("meeple:tall:dots").body, .drop)
         // Retired look-alike shapes map to the closest current head.
         XCTAssertEqual(MeepleIcon.migrate("meeple:egg:pills").body, .drop)
-        XCTAssertEqual(MeepleIcon.migrate("meeple:bean:wink"), MeepleIcon(body: .blob, eyes: .wink))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:bean:wink"), MeepleIcon(body: .pill, eyes: .wink))
         XCTAssertEqual(MeepleIcon.migrate("meeple:hexagon:pills").body, .diamond)
         XCTAssertEqual(MeepleIcon.migrate("meeple:cloud:pills").body, .mushroom)
         XCTAssertEqual(MeepleIcon.migrate("meeple:flower:pills").body, .flower)   // saved bots keep their shape
@@ -28,6 +28,30 @@ final class MeepleIconTests: XCTestCase {
         XCTAssertEqual(bot.icon, MeepleIcon.migrate("brain.head.profile").string)
         XCTAssertEqual(bot.colorHex, "#FF9500")   // saved color kept as is
         XCTAssertEqual(BotPalette.tint(for: bot.colorHex), "#F7BE9A")
+    }
+
+    /// Removed heads (Blob, Triangle, Star) still load: saved bots move to a stable remaining shape, keeping their eyes.
+    func testRemovedShapesMapToRemainingHeads() throws {
+        XCTAssertEqual(MeepleIcon.Body.allCases.count, 9)
+        XCTAssertNil(MeepleIcon.Body(rawValue: "blob"))
+        XCTAssertNil(MeepleIcon.Body(rawValue: "triangle"))
+        XCTAssertNil(MeepleIcon.Body(rawValue: "star"))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:blob:wink"), MeepleIcon(body: .pill, eyes: .wink))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:tiny:pills").body, .pill)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:triangle:dots"), MeepleIcon(body: .diamond, eyes: .dots))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:star:pills").body, .flower)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:puffystar:pills").body, .flower)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:bump:pills").body, .flower)
+        for raw in ["blob", "triangle", "star"] {
+            let json = """
+            {"id":"\(UUID().uuidString)","name":"Old","job":"","colorHex":"#9CC8F0","icon":"meeple:\(raw):sleepy","createdAt":0}
+            """
+            let bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
+            let icon = try XCTUnwrap(MeepleIcon(string: bot.icon))
+            XCTAssertTrue(MeepleIcon.Body.allCases.contains(icon.body), raw)
+            XCTAssertNotEqual(icon.body.rawValue, raw)
+            XCTAssertEqual(icon.eyes, .sleepy)
+        }
     }
 
     func testHeadShapesAreVariedAndStablePerBot() {
