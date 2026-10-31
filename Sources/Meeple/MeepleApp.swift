@@ -67,6 +67,14 @@ struct MeepleApp: App {
                 RoutinesMenuItem()
                 Button(teamPanelHidden ? "Show Team Activity" : "Hide Team Activity") { teamPanelHidden.toggle() }
                     .keyboardShortcut("t", modifiers: [.command, .option])
+                Divider()
+                Button("Export Bot…") {
+                    if let id = model.selectedBotID { BotTransfer.exportBots(model: model, ids: [id]) }
+                }
+                .disabled(model.selectedBotID == nil)
+                Button("Export All…") { BotTransfer.exportBots(model: model, ids: model.bots.map(\.id)) }
+                    .disabled(model.bots.isEmpty)
+                Button("Import…") { BotTransfer.importBots(model: model) { model.select($0) } }
             }
         }
 

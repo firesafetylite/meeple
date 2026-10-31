@@ -386,6 +386,12 @@ public final class AppModel: ObservableObject {
         return bot
     }
 
+    /// Import: adds a bot whose files are already saved. Never replaces an existing one.
+    func appendImportedBot(_ bot: Bot) {
+        guard self.bot(bot.id) == nil else { return }
+        bots.append(bot)
+    }
+
     public func renameBot(id: UUID, to name: String) throws {
         guard var bot = bot(id) else { throw BotError.notFound }
         let (cleanName, _) = try validate(name: name, job: bot.job)
