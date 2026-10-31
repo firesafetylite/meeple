@@ -208,14 +208,14 @@ public enum Gaze {
         case .round:    return Personality(lookX: 4.2, lookY: 2.6, tilt: 12, sway: 1.8, lift: 1.0, pace: 0.85, hop: 0.10, shake: 0.08, nod: 0.22, rest: 0.25)   // calm, like the mascot
         case .flower:   return Personality(lookX: 4.5, lookY: 2.2, tilt: 11, sway: 1.6, lift: 1.0, pace: 1.0, hop: 0.10, shake: 0.06, nod: 0.25, rest: 0.20)    // reading
         case .blob:     return Personality(lookX: 4.0, lookY: 4.2, tilt: 14, sway: 1.8, lift: 1.2, pace: 0.8, hop: 0.12, shake: 0.14, nod: 0.12, rest: 0.25)    // thinking, glances up
-        case .cloud:    return Personality(lookX: 4.8, lookY: 1.2, tilt: 9, sway: 2.6, lift: 0.8, pace: 1.4, hop: 0.08, shake: 0.10, nod: 0.10, rest: 0.10)     // scanning, quick
+        case .mushroom: return Personality(lookX: 4.8, lookY: 1.2, tilt: 9, sway: 2.6, lift: 0.8, pace: 1.4, hop: 0.08, shake: 0.10, nod: 0.10, rest: 0.10)     // scanning, quick
         case .star:     return Personality(lookX: 4.2, lookY: 3.2, tilt: 16, sway: 1.8, lift: 1.8, pace: 1.1, hop: 0.30, shake: 0.08, nod: 0.18, rest: 0.12)    // curious, bouncy
         case .ghost:    return Personality(lookX: 4.6, lookY: 1.6, tilt: 12, sway: 2.4, lift: 1.8, pace: 1.3, hop: 0.16, shake: 0.22, nod: 0.06, rest: 0.12)    // watchful, jumpy
-        case .bean:     return Personality(lookX: 4.0, lookY: 2.4, tilt: 18, sway: 2.0, lift: 0.8, pace: 0.65, hop: 0.06, shake: 0.05, nod: 0.30, rest: 0.22)   // daydreaming, lazy
+        case .cat:      return Personality(lookX: 4.0, lookY: 2.4, tilt: 18, sway: 2.0, lift: 0.8, pace: 0.65, hop: 0.06, shake: 0.05, nod: 0.30, rest: 0.22)   // daydreaming, lazy
         case .triangle: return Personality(lookX: 4.4, lookY: 2.0, tilt: 15, sway: 2.2, lift: 1.4, pace: 1.2, hop: 0.20, shake: 0.12, nod: 0.10, rest: 0.12)    // sharp, alert
         case .square:   return Personality(lookX: 4.6, lookY: 1.8, tilt: 9, sway: 1.4, lift: 0.8, pace: 0.9, hop: 0.06, shake: 0.10, nod: 0.28, rest: 0.25)     // steady, nods along
-        case .egg:      return Personality(lookX: 3.8, lookY: 3.6, tilt: 13, sway: 1.6, lift: 1.4, pace: 0.95, hop: 0.14, shake: 0.06, nod: 0.18, rest: 0.20)   // wobbly, looks up
-        case .hexagon:  return Personality(lookX: 4.8, lookY: 2.0, tilt: 10, sway: 2.2, lift: 1.0, pace: 1.15, hop: 0.10, shake: 0.16, nod: 0.12, rest: 0.15)  // busy, methodical
+        case .pill:     return Personality(lookX: 3.8, lookY: 3.6, tilt: 13, sway: 1.6, lift: 1.4, pace: 0.95, hop: 0.14, shake: 0.06, nod: 0.18, rest: 0.20)   // wobbly, looks up
+        case .diamond:  return Personality(lookX: 4.8, lookY: 2.0, tilt: 10, sway: 2.2, lift: 1.0, pace: 1.15, hop: 0.10, shake: 0.16, nod: 0.12, rest: 0.15)  // busy, methodical
         case .drop:     return Personality(lookX: 4.0, lookY: 2.8, tilt: 17, sway: 2.0, lift: 1.6, pace: 1.05, hop: 0.22, shake: 0.06, nod: 0.14, rest: 0.16)   // springy, sways
         }
     }

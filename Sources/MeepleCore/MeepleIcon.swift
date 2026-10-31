@@ -6,31 +6,34 @@ import Foundation
 public struct MeepleIcon: Equatable, Hashable, Sendable {
     /// Head shapes. The order is the order new bots get them in; raw values are saved, so never rename one.
     public enum Body: String, CaseIterable, Sendable {
-        case round, blob, triangle, square, egg, bean, hexagon, cloud, drop, star, flower, ghost
+        case round, blob, triangle, square, cat, pill, diamond, mushroom, drop, star, flower, ghost
         public var label: String {
             switch self {
             case .round: return "Round"
             case .blob: return "Blob"
             case .triangle: return "Triangle"
             case .square: return "Square"
-            case .egg: return "Egg"
-            case .bean: return "Bean"
-            case .hexagon: return "Hexagon"
-            case .cloud: return "Cloud"
+            case .cat: return "Cat"
+            case .pill: return "Pill"
+            case .diamond: return "Diamond"
+            case .mushroom: return "Mushroom"
             case .drop: return "Drop"
-            case .star: return "Puffy Star"
+            case .star: return "Star"
             case .flower: return "Flower"
             case .ghost: return "Ghost"
             }
         }
 
-        /// Shapes from the first icon set that no longer exist, mapped to the closest head.
+        /// Shapes that no longer exist (from earlier icon sets), mapped to the closest head.
         public static func legacy(_ raw: String) -> Body? {
             switch raw {
             case "tiny": return .blob
-            case "tall": return .egg
+            case "tall", "egg": return .drop
             case "classic": return .flower
             case "bump": return .star
+            case "bean": return .blob
+            case "hexagon": return .diamond
+            case "cloud": return .mushroom
             default: return nil
             }
         }

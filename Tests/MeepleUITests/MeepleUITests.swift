@@ -30,6 +30,51 @@ final class MeepleUITests: XCTestCase {
         XCTAssertEqual(outlines.count, MeepleIcon.Body.allCases.count)
     }
 
+    /// A coarse 32x32 silhouette of a head (filled solid), as it reads at small sizes.
+    static func mask(_ path: Path, n: Int = 32) -> [Bool] {
+        (0..<(n * n)).map { i in
+            let x = (CGFloat(i % n) + 0.5) * 48 / CGFloat(n), y = (CGFloat(i / n) + 0.5) * 48 / CGFloat(n)
+            return path.contains(CGPoint(x: x, y: y))
+        }
+    }
+
+    static func iou(_ a: [Bool], _ b: [Bool]) -> Double {
+        let both = zip(a, b).filter { $0 && $1 }.count, either = zip(a, b).filter { $0 || $1 }.count
+        return either == 0 ? 0 : Double(both) / Double(either)
+    }
+
+    /// No two heads share a silhouette, and only Round reads as a circle.
+    func testHeadSilhouettesAreDistinct() {
+        let bodies = MeepleIcon.Body.allCases
+        let masks = bodies.map { Self.mask(MeepleGeometry.body($0)) }
+        var report: [String] = []
+        for i in bodies.indices { for j in bodies.indices where j > i {
+            let v = Self.iou(masks[i], masks[j])
+            report.append("\(bodies[i])-\(bodies[j]) \(String(format: "%.2f", v))")
+            XCTAssertLessThan(v, 0.85, "\(bodies[i]) and \(bodies[j]) look alike (IoU \(v))")
+        } }
+        // Roundness: how much the outline's distance from the middle of the head changes around it.
+        // A circle barely changes; corners, points, ears, lobes and stems all change it a lot.
+        for b in bodies {
+            let path = MeepleGeometry.body(b), box = path.boundingRect
+            let mid = CGPoint(x: box.midX, y: box.midY)
+            let radii = (0..<72).map { k -> CGFloat in
+                let a = Double(k) * .pi / 36
+                var r: CGFloat = 0
+                for step in 0..<300 {
+                    let t = CGFloat(step) * 0.1
+                    if path.contains(CGPoint(x: mid.x + t * CGFloat(cos(a)), y: mid.y + t * CGFloat(sin(a)))) { r = t }
+                }
+                return r
+            }
+            let spread = Double((radii.max()! - radii.min()!) / radii.max()!)
+            report.append("\(b)~spread \(String(format: "%.2f", spread))")
+            if b == .round { XCTAssertLessThan(spread, 0.15, "the plain round head should stay round") }
+            else { XCTAssertGreaterThan(spread, 0.18, "\(b) reads as a circle (outline spread \(spread))") }
+        }
+        print("SILHOUETTE " + report.joined(separator: ", "))
+    }
+
     /// The face stays on the head even at the far ends of looking around.
     func testFaceStaysOnTheHeadWhileLooking() {
         for b in MeepleIcon.Body.allCases {

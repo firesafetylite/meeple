@@ -51,25 +51,36 @@ public enum MeepleGeometry {
             // A slightly squished circle, like the mascot.
             path.addEllipse(in: CGRect(x: 4, y: 5.5, width: 40, height: 37))
         case .blob:
-            return smoothClosed(ring(center: p(24, 24.5), radii: [19.6, 18.2, 20.8, 17.4, 20.2, 18.8, 17.6], start: -75))
+            // Lumpy and lopsided: a big ear-like bump top right, two lobes below, dents between.
+            return smoothClosed([p(9, 12), p(21, 7), p(31, 11), p(42, 5), p(45, 18), p(39, 28), p(43, 39),
+                                 p(31, 43), p(20, 39), p(9, 44), p(3, 32), p(7, 23)])
         case .triangle:
             return roundedPolygon([p(24, 3.5), p(45, 42.5), p(3, 42.5)], radii: [8, 8, 8])
         case .square:
-            path.addRoundedRect(in: CGRect(x: 5, y: 5, width: 38, height: 38), cornerSize: CGSize(width: 11, height: 11), style: .continuous)
-        case .egg:
-            return smoothClosed([p(24, 3), p(34.5, 9.5), p(40, 25), p(36, 39.5), p(24, 45), p(12, 39.5), p(8, 25), p(13.5, 9.5)])
-        case .bean:
-            path.move(to: p(8, 26))
-            path.addCurve(to: p(27, 8), control1: p(8, 14), control2: p(16, 6))
-            path.addCurve(to: p(39, 29), control1: p(37, 10), control2: p(42, 18))
-            path.addCurve(to: p(17, 40), control1: p(36, 40), control2: p(27, 44))
-            path.addCurve(to: p(8, 26), control1: p(11, 38), control2: p(8, 33))
+            path.addRoundedRect(in: CGRect(x: 5, y: 5, width: 38, height: 38), cornerSize: CGSize(width: 8, height: 8), style: .continuous)
+        case .cat:
+            // A wide head with two pointy ears.
+            return roundedPolygon([p(4, 43), p(5, 4), p(18, 15), p(30, 15), p(43, 4), p(44, 43)], radii: [10, 3, 5, 5, 3, 10])
+        case .pill:
+            // A wide, flat capsule.
+            path.addRoundedRect(in: CGRect(x: 1.5, y: 12, width: 45, height: 25), cornerSize: CGSize(width: 12.5, height: 12.5))
+        case .diamond:
+            return roundedPolygon([p(24, 1.5), p(46.5, 24), p(24, 46.5), p(1.5, 24)], radii: [6])
+        case .mushroom:
+            // A wide domed cap on a short stem.
+            path.move(to: p(2, 27))
+            path.addCurve(to: p(24, 3), control1: p(2, 12), control2: p(11, 3))
+            path.addCurve(to: p(46, 27), control1: p(37, 3), control2: p(46, 12))
+            path.addCurve(to: p(40, 31), control1: p(46, 30), control2: p(43, 31))
+            path.addLine(to: p(33, 31))
+            path.addLine(to: p(33, 40))
+            path.addCurve(to: p(28, 45), control1: p(33, 43), control2: p(31, 45))
+            path.addLine(to: p(20, 45))
+            path.addCurve(to: p(15, 40), control1: p(17, 45), control2: p(15, 43))
+            path.addLine(to: p(15, 31))
+            path.addLine(to: p(8, 31))
+            path.addCurve(to: p(2, 27), control1: p(5, 31), control2: p(2, 30))
             path.closeSubpath()
-        case .hexagon:
-            return roundedPolygon(ring(center: p(24, 24), radii: Array(repeating: 21.5, count: 6), start: 0), radii: [6])
-        case .cloud:
-            path.addEllipse(in: c(15, 28, 11)); path.addEllipse(in: c(27, 19, 13)); path.addEllipse(in: c(35, 30, 9))
-            path.addRoundedRect(in: CGRect(x: 12, y: 24, width: 26, height: 15), cornerSize: CGSize(width: 7, height: 7))
         case .drop:
             path.move(to: p(24, 3))
             path.addCurve(to: p(40, 29), control1: p(30, 11), control2: p(40, 19))
@@ -78,12 +89,11 @@ public enum MeepleGeometry {
             path.addCurve(to: p(24, 3), control1: p(8, 19), control2: p(18, 11))
             path.closeSubpath()
         case .star:
-            let pts = ring(center: p(24, 25.5), radii: [22.5, 14.5, 22.5, 14.5, 22.5, 14.5, 22.5, 14.5, 22.5, 14.5])
-            return roundedPolygon(pts, radii: [4.5, 6])
+            let pts = ring(center: p(24, 26), radii: [23, 11.5, 23, 11.5, 23, 11.5, 23, 11.5, 23, 11.5])
+            return roundedPolygon(pts, radii: [3.5, 2.5])
         case .flower:
-            for (x, y, r) in [(24, 24, 14), (24, 10, 9), (36, 17, 9), (36, 31, 9), (24, 38, 9), (12, 31, 9), (12, 17, 9)] as [(CGFloat, CGFloat, CGFloat)] {
-                path.addEllipse(in: c(x, y, r))
-            }
+            path.addEllipse(in: c(24, 25, 12.5))
+            for q in ring(center: p(24, 25), radii: Array(repeating: 13.5, count: 5)) { path.addEllipse(in: c(q.x, q.y, 8.5)) }
         case .ghost:
             path.move(to: p(9, 41)); path.addLine(to: p(9, 22))
             path.addCurve(to: p(24, 4), control1: p(9, 11), control2: p(15, 4))
@@ -130,16 +140,16 @@ public enum MeepleGeometry {
         }
         switch body {
         case .round:    return f(23.5, 22.5, gap: 6.5, w: 5.6, lid: 3.0, mouth: .smirk(1), mx: 3, my: 8.5, room: 0.8)
-        case .blob:     return f(24, 22.5, gap: 7, w: 5.6, lid: 3.4, tilt: -0.6, mouth: .smile, my: 8, room: 0.7)
+        case .blob:     return f(23, 24, gap: 6.5, w: 5.4, lid: 3.4, tilt: -0.6, mouth: .smile, my: 7.5, room: 0.5)
         case .triangle: return f(24, 30, gap: 5.5, w: 4.8, lid: 2.6, mouth: .flat, mx: 0.8, my: 6.5, room: 0.4)
         case .square:   return f(24, 22, gap: 7.5, w: 6, lid: 2.4, mouth: .flat, my: 8.5, room: 0.75)
-        case .egg:      return f(24, 25, gap: 5.5, w: 5.2, lid: 3.4, mouth: .o, my: 8, room: 0.5)
-        case .bean:     return f(26, 22, gap: 5.5, w: 5.2, lid: 3.0, tilt: 1.2, mouth: .smirk(1), mx: 1.5, my: 8.5, room: 0.45)
-        case .hexagon:  return f(24, 22.5, gap: 7, w: 5.6, lid: 3.0, mouth: .smile, my: 8, room: 0.7)
-        case .cloud:    return f(26, 26, gap: 5.5, w: 5.2, lid: 2.8, mouth: .smirk(-1), mx: -2, my: 6.5, room: 0.45)
+        case .cat:      return f(24, 27, gap: 7, w: 5.6, lid: 3.0, mouth: .smirk(1), mx: 1.5, my: 7.5, room: 0.6)
+        case .pill:     return f(24, 22.5, gap: 7.5, w: 5.6, lid: 2.8, mouth: .smile, my: 6.5, room: 0.4)
+        case .diamond:  return f(24, 22, gap: 5.5, w: 5.0, lid: 3.0, mouth: .o, my: 7.5, room: 0.35)
+        case .mushroom: return f(24, 15.5, gap: 7, w: 5.4, lid: 3.0, mouth: .smirk(-1), mx: -1.5, my: 6.5, room: 0.35)
         case .drop:     return f(24, 29.5, gap: 6, w: 5.2, lid: 3.2, mouth: .smile, my: 7, room: 0.4)
-        case .star:     return f(24, 24.5, gap: 4.8, w: 4.5, lid: 2.6, mouth: .o, my: 6, room: 0.3)
-        case .flower:   return f(24, 22.5, gap: 5.5, w: 4.8, lid: 3.0, mouth: .smirk(1), mx: 1, my: 7.5, room: 0.45)
+        case .star:     return f(24, 24.5, gap: 4.3, w: 4.0, lid: 2.4, mouth: .o, my: 5.5, room: 0.2)
+        case .flower:   return f(24, 23.5, gap: 5.5, w: 4.8, lid: 3.0, mouth: .smirk(1), mx: 1, my: 7, room: 0.4)
         case .ghost:    return f(24, 22, gap: 6, w: 5.2, lid: 3.6, mouth: .o, my: 8, room: 0.45)
         }
     }

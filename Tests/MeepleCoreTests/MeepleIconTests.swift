@@ -11,7 +11,12 @@ final class MeepleIconTests: XCTestCase {
         // First-set shapes come back as their head of the same name, or the closest one, keeping the eyes.
         XCTAssertEqual(MeepleIcon.migrate("meeple:triangle:wink"), MeepleIcon(body: .triangle, eyes: .wink))
         XCTAssertEqual(MeepleIcon.migrate("meeple:drop:dots").body, .drop)
-        XCTAssertEqual(MeepleIcon.migrate("meeple:tall:dots").body, .egg)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:tall:dots").body, .drop)
+        // Retired look-alike shapes map to the closest current head.
+        XCTAssertEqual(MeepleIcon.migrate("meeple:egg:pills").body, .drop)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:bean:wink"), MeepleIcon(body: .blob, eyes: .wink))
+        XCTAssertEqual(MeepleIcon.migrate("meeple:hexagon:pills").body, .diamond)
+        XCTAssertEqual(MeepleIcon.migrate("meeple:cloud:pills").body, .mushroom)
         XCTAssertEqual(MeepleIcon.migrate("meeple:flower:pills").body, .flower)   // saved bots keep their shape
         let ghost = MeepleIcon(body: .ghost, eyes: .wink)
         XCTAssertEqual(MeepleIcon.migrate(ghost.string), ghost)
