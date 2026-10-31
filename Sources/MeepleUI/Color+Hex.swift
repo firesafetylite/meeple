@@ -21,13 +21,16 @@ public struct BotAvatar: View {
     let colorHex: String
     let icon: MeepleIcon
     var size: CGFloat
-    /// nil: a still face. true: awake and glancing around. false: asleep, eyes closed, breathing slowly.
+    /// nil: a still face. false: idle, still alive (breathing, glancing, the odd hop). true: working, bouncy and busy.
     var awake: Bool?
+    /// A paused bot dozes: eyes shut, only slow breathing.
+    var sleeping: Bool
     /// Makes each bot move differently from the others.
     var seed: UInt64
 
-    public init(colorHex: String, icon: String, size: CGFloat = 28, awake: Bool? = nil, seed: UInt64? = nil) {
+    public init(colorHex: String, icon: String, size: CGFloat = 28, awake: Bool? = nil, seed: UInt64? = nil, sleeping: Bool = false) {
         self.awake = awake
+        self.sleeping = sleeping
         self.seed = seed ?? Gaze.seed(from: colorHex + icon)
         self.colorHex = colorHex
         self.icon = MeepleIcon.migrate(icon)
@@ -35,7 +38,7 @@ public struct BotAvatar: View {
     }
 
     public init(bot: Bot, size: CGFloat = 28, awake: Bool? = nil) {
-        self.init(colorHex: bot.colorHex, icon: bot.icon, size: size, awake: awake, seed: Gaze.seed(from: "\(bot.id)"))
+        self.init(colorHex: bot.colorHex, icon: bot.icon, size: size, awake: awake, seed: Gaze.seed(from: "\(bot.id)"), sleeping: bot.paused)
     }
 
     public static func fill(for hex: String) -> (Color, Color) {
@@ -52,19 +55,39 @@ public struct BotAvatar: View {
         return (Color(hex: tint), BotPalette.isDark(hex) ? Color.white : MeepleTheme.face)
     }
 
-    /// How long falling asleep or waking up takes.
+    /// How long speeding up into work, or calming back down, takes.
     static let transition: TimeInterval = 0.8
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var blendFrom: Double = 0
     @State private var blendTo: Double = 0
     @State private var changedAt: Date = .distantPast
-    @State private var running = false
     @State private var seeded = false
 
     private func blend(at now: Date) -> Double {
         let f = max(0, min(1, now.timeIntervalSince(changedAt) / Self.transition))
         let e = f * f * (3 - 2 * f)
         return blendFrom + (blendTo - blendFrom) * e
+    }
+
+    /// The pose at time `t`: idle and working motion mixed by `busy` (0 idle, 1 working).
+    public static func pose(for body: MeepleIcon.Body, at t: Double, seed: UInt64, busy: Double,
+                            sleeping: Bool = false, reduceMotion: Bool = false) -> GazePose {
+        if sleeping {
+            var g = Gaze.sample(for: body, at: t * 0.5, seed: seed, energy: Gaze.idle).damped(0.12)
+            g.openness = 0
+            return g
+        }
+        var g: GazePose
+        if busy <= 0 { g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.idle) }
+        else if busy >= 1 { g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.busy) }
+        else {
+            g = Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.idle)
+                .mixed(with: Gaze.sample(for: body, at: t, seed: seed, energy: Gaze.busy), busy)
+        }
+        // Reduce Motion: blinks and a faint drift only.
+        if reduceMotion { g = g.damped(0.12) }
+        return g
     }
 
     public var body: some View {
@@ -74,27 +97,19 @@ public struct BotAvatar: View {
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         } else {
-            // Asleep and awake are one animation: the eyes open and start looking around (or settle
-            // and close) gradually, so nothing cuts off. The clock only runs while moving.
-            TimelineView(.animation(paused: !running)) { context in
-                let b = blend(at: context.date)
-                let g = Gaze.sample(for: icon.body, at: context.date.timeIntervalSinceReferenceDate, seed: seed)
-                let k = size / 48
-                MeepleIconView(icon: icon, color: fill, faceColor: face,
-                               lookOffset: CGSize(width: g.offset.width * b, height: g.offset.height * b),
-                               eyeOpenness: CGFloat(b) * g.openness)
-                    .frame(width: size, height: size)
-                    .scaleEffect(x: 1 + (1 - g.squash) * 0.5 * b, y: 1 + (g.squash - 1) * b, anchor: .bottom)
-                    .rotationEffect(.degrees(g.tilt * b), anchor: .bottom)
-                    .offset(x: g.sway.width * k * b, y: g.sway.height * k * b)
+            // Idle and working are one animation: the bot speeds up into work (and calms back down) gradually.
+            TimelineView(.animation(minimumInterval: reduceMotion || sleeping ? 1.0 / 20 : 1.0 / 60)) { context in
+                let g = Self.pose(for: icon.body, at: context.date.timeIntervalSinceReferenceDate, seed: seed,
+                                  busy: blend(at: context.date), sleeping: sleeping, reduceMotion: reduceMotion)
+                PosedAvatar(icon: icon, fill: fill, face: face, size: size, pose: g)
             }
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
             .onAppear {
                 guard !seeded else { return }
                 seeded = true
                 blendFrom = awake == true ? 1 : 0
                 blendTo = blendFrom
-                running = awake == true
             }
             .onChange(of: awake) { _, now in
                 guard let now else { return }
@@ -102,15 +117,24 @@ public struct BotAvatar: View {
                 blendFrom = blend(at: t)
                 blendTo = now ? 1 : 0
                 changedAt = t
-                running = true
-                if !now {
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(Self.transition + 0.1))
-                        if awake == false { running = false }
-                    }
-                }
             }
         }
+    }
+}
+
+/// One frame of a bot's head in a pose: the face slides inside the head, the head leans, shifts, hops and squashes.
+public struct PosedAvatar: View {
+    let icon: MeepleIcon, fill: Color, face: Color, size: CGFloat, pose: GazePose
+    public init(icon: MeepleIcon, fill: Color, face: Color, size: CGFloat, pose: GazePose) {
+        self.icon = icon; self.fill = fill; self.face = face; self.size = size; self.pose = pose
+    }
+    public var body: some View {
+        let k = size / 48, g = pose
+        MeepleIconView(icon: icon, color: fill, faceColor: face, lookOffset: g.offset, eyeOpenness: g.openness)
+            .frame(width: size, height: size)
+            .scaleEffect(x: 1 + (1 - g.squash) * 0.6, y: g.squash, anchor: .bottom)
+            .rotationEffect(.degrees(g.tilt), anchor: UnitPoint(x: 0.5, y: 0.8))
+            .offset(x: g.sway.width * k, y: g.sway.height * k)
     }
 }
 
@@ -187,12 +211,38 @@ public struct GazePose: Equatable {
     public var sway: CGSize = .zero
     /// Vertical stretch of the body, 1 is normal.
     public var squash: CGFloat = 1
+
+    /// The same pose with every movement scaled by `k` (blinks kept).
+    public func damped(_ k: Double) -> GazePose {
+        GazePose(offset: CGSize(width: offset.width * k, height: offset.height * k), openness: openness, tilt: tilt * k,
+                 sway: CGSize(width: sway.width * k, height: sway.height * k), squash: 1 + (squash - 1) * k)
+    }
+
+    /// Part way (`e`, 0 to 1) from this pose to `b`.
+    public func mixed(with b: GazePose, _ e: Double) -> GazePose {
+        func m(_ x: Double, _ y: Double) -> Double { x + (y - x) * e }
+        return GazePose(offset: CGSize(width: m(offset.width, b.offset.width), height: m(offset.height, b.offset.height)),
+                        openness: CGFloat(m(Double(openness), Double(b.openness))),
+                        tilt: m(tilt, b.tilt),
+                        sway: CGSize(width: m(sway.width, b.sway.width), height: m(sway.height, b.sway.height)),
+                        squash: CGFloat(m(Double(squash), Double(b.squash))))
+    }
 }
 
-/// Every kind of bot moves in its own way while it works, and never repeats itself: time is cut into short
-/// beats, each beat picks a random new pose (from a fixed seed, so it is predictable in tests), and the bot
-/// eases from one pose to the next. Now and then it nods, hops or shakes its head.
+/// Every kind of bot moves in its own way and never repeats itself: time is cut into short beats, each beat
+/// picks a random new pose (from a fixed seed, so it is predictable in tests), and the bot snaps to it with a
+/// small overshoot. Underneath it always breathes and sways; on top it hops, shakes, nods, wiggles, looks
+/// around or holds a curious tilt. A working bot (higher energy) moves faster, bigger and bounces.
 public enum Gaze {
+    /// Energy for a bot that is just sitting there, and for one that is working.
+    public static let idle = 0.8
+    public static let busy = 1.4
+
+    /// The biggest values a pose ever reaches.
+    public static let maxTilt = 28.0
+    public static let maxSway = CGSize(width: 5.5, height: 7)   // up to ~11% sideways and ~15% up of the avatar
+    public static let squashRange: ClosedRange<CGFloat> = 0.87...1.12
+
     /// How a kind of bot likes to move. Ranges are the biggest swing in each direction.
     struct Personality {
         var lookX: Double, lookY: Double      // face shift
@@ -201,19 +251,20 @@ public enum Gaze {
         var pace: Double                      // above 1 is livelier
         var hop: Double, shake: Double, nod: Double   // chance per beat
         var rest: Double                      // chance a beat is a calm, near-centre pose
+        var big: Double = 0.14                // chance per beat of a bigger move
     }
 
     static func personality(_ body: MeepleIcon.Body) -> Personality {
         switch body {
-        case .round:    return Personality(lookX: 4.2, lookY: 2.6, tilt: 12, sway: 1.8, lift: 1.0, pace: 0.85, hop: 0.10, shake: 0.08, nod: 0.22, rest: 0.25)   // calm, like the mascot
-        case .flower:   return Personality(lookX: 4.5, lookY: 2.2, tilt: 11, sway: 1.6, lift: 1.0, pace: 1.0, hop: 0.10, shake: 0.06, nod: 0.25, rest: 0.20)    // reading
-        case .mushroom: return Personality(lookX: 4.8, lookY: 1.2, tilt: 9, sway: 2.6, lift: 0.8, pace: 1.4, hop: 0.08, shake: 0.10, nod: 0.10, rest: 0.10)     // scanning, quick
-        case .ghost:    return Personality(lookX: 4.6, lookY: 1.6, tilt: 12, sway: 2.4, lift: 1.8, pace: 1.3, hop: 0.16, shake: 0.22, nod: 0.06, rest: 0.12)    // watchful, jumpy
-        case .cat:      return Personality(lookX: 4.0, lookY: 2.4, tilt: 18, sway: 2.0, lift: 0.8, pace: 0.65, hop: 0.06, shake: 0.05, nod: 0.30, rest: 0.22)   // daydreaming, lazy
-        case .square:   return Personality(lookX: 4.6, lookY: 1.8, tilt: 9, sway: 1.4, lift: 0.8, pace: 0.9, hop: 0.06, shake: 0.10, nod: 0.28, rest: 0.25)     // steady, nods along
-        case .pill:     return Personality(lookX: 3.8, lookY: 3.6, tilt: 13, sway: 1.6, lift: 1.4, pace: 0.95, hop: 0.14, shake: 0.06, nod: 0.18, rest: 0.20)   // wobbly, looks up
-        case .diamond:  return Personality(lookX: 4.8, lookY: 2.0, tilt: 10, sway: 2.2, lift: 1.0, pace: 1.15, hop: 0.10, shake: 0.16, nod: 0.12, rest: 0.15)  // busy, methodical
-        case .drop:     return Personality(lookX: 4.0, lookY: 2.8, tilt: 17, sway: 2.0, lift: 1.6, pace: 1.05, hop: 0.22, shake: 0.06, nod: 0.14, rest: 0.16)   // springy, sways
+        case .round:    return Personality(lookX: 6.0, lookY: 4.0, tilt: 18, sway: 3.6, lift: 2.0, pace: 0.85, hop: 0.16, shake: 0.12, nod: 0.24, rest: 0.12)   // calm, like the mascot
+        case .flower:   return Personality(lookX: 6.2, lookY: 3.6, tilt: 17, sway: 3.4, lift: 2.0, pace: 1.0, hop: 0.16, shake: 0.10, nod: 0.26, rest: 0.10)    // reading
+        case .mushroom: return Personality(lookX: 6.6, lookY: 2.6, tilt: 15, sway: 4.6, lift: 1.6, pace: 1.3, hop: 0.14, shake: 0.16, nod: 0.12, rest: 0.06)    // scanning, quick
+        case .ghost:    return Personality(lookX: 6.4, lookY: 3.0, tilt: 20, sway: 4.4, lift: 3.0, pace: 1.2, hop: 0.24, shake: 0.26, nod: 0.08, rest: 0.06)    // watchful, jumpy
+        case .cat:      return Personality(lookX: 5.8, lookY: 3.8, tilt: 24, sway: 3.8, lift: 1.6, pace: 0.75, hop: 0.12, shake: 0.08, nod: 0.30, rest: 0.12, big: 0.2)   // daydreaming, curious
+        case .square:   return Personality(lookX: 6.4, lookY: 3.2, tilt: 15, sway: 3.2, lift: 1.6, pace: 0.9, hop: 0.12, shake: 0.14, nod: 0.32, rest: 0.12)    // steady, nods along
+        case .pill:     return Personality(lookX: 5.6, lookY: 4.4, tilt: 19, sway: 3.6, lift: 2.6, pace: 0.95, hop: 0.20, shake: 0.10, nod: 0.20, rest: 0.10)   // wobbly, looks up
+        case .diamond:  return Personality(lookX: 6.6, lookY: 3.4, tilt: 16, sway: 4.2, lift: 2.0, pace: 1.1, hop: 0.16, shake: 0.20, nod: 0.14, rest: 0.08)   // busy, methodical
+        case .drop:     return Personality(lookX: 5.8, lookY: 4.0, tilt: 23, sway: 4.0, lift: 2.8, pace: 1.0, hop: 0.30, shake: 0.08, nod: 0.16, rest: 0.08)    // springy, sways
         }
     }
 
@@ -233,80 +284,179 @@ public enum Gaze {
         return h
     }
 
+    /// The personality for this body, nudged per bot (so two Round bots still differ) and by energy.
+    static func tuned(_ body: MeepleIcon.Body, _ seed: UInt64, _ energy: Double) -> Personality {
+        var p = personality(body)
+        let pace = 0.85 + 0.35 * rand(seed, Int.min, 90), amp = 0.85 + 0.3 * rand(seed, Int.min, 91)
+        let e = max(0.1, energy)
+        p.pace *= pace * (0.5 + 0.5 * e)
+        let a = amp * (0.55 + 0.45 * e)
+        p.lookX *= a; p.lookY *= a; p.tilt *= a; p.sway *= a; p.lift *= a
+        p.hop *= e; p.shake *= e; p.nod *= e; p.big *= e
+        p.rest /= e
+        return p
+    }
+
     private static func target(_ p: Personality, _ seed: UInt64, _ beat: Int) -> GazePose {
         if rand(seed, beat, 1) < p.rest {
             // A calm beat: nearly centred, a small drift so it never looks frozen.
-            return GazePose(offset: CGSize(width: (rand(seed, beat, 2) - 0.5) * 1.2, height: (rand(seed, beat, 3) - 0.5) * 0.8))
+            return GazePose(offset: CGSize(width: (rand(seed, beat, 2) - 0.5) * 2, height: (rand(seed, beat, 3) - 0.5) * 1.4))
         }
-        let x = (rand(seed, beat, 4) * 2 - 1) * p.lookX
-        let y = (rand(seed, beat, 5) * 2 - 1) * p.lookY
+        // Push targets toward the edges so most beats are a clear move, not a nudge.
+        func wide(_ r: Double) -> Double { let s = r * 2 - 1; return s < 0 ? -pow(-s, 0.6) : pow(s, 0.6) }
+        let x = wide(rand(seed, beat, 4)) * p.lookX
+        let y = wide(rand(seed, beat, 5)) * p.lookY
         // The head leans the way it looks, most of the time.
         let lean = rand(seed, beat, 6) < 0.8 ? 1.0 : -1.0
         let tilt = lean * (x / p.lookX) * p.tilt * (0.6 + 0.4 * rand(seed, beat, 7))
         let sway = CGSize(width: (x / p.lookX) * p.sway * (0.5 + 0.5 * rand(seed, beat, 8)),
                           height: -rand(seed, beat, 9) * p.lift)
-        let squash = 1 + (rand(seed, beat, 10) - 0.5) * 0.08
+        let squash = 1 + (rand(seed, beat, 10) - 0.5) * 0.1
         return GazePose(offset: CGSize(width: x, height: y), openness: 1, tilt: tilt, sway: sway, squash: CGFloat(squash))
     }
 
-    private static func mix(_ a: GazePose, _ b: GazePose, _ e: Double) -> GazePose {
-        func m(_ x: Double, _ y: Double) -> Double { x + (y - x) * e }
-        return GazePose(offset: CGSize(width: m(a.offset.width, b.offset.width), height: m(a.offset.height, b.offset.height)),
-                        openness: 1,
-                        tilt: m(a.tilt, b.tilt),
-                        sway: CGSize(width: m(a.sway.width, b.sway.width), height: m(a.sway.height, b.sway.height)),
-                        squash: CGFloat(m(Double(a.squash), Double(b.squash))))
+    /// 0 to 1 with a small overshoot: rushes past the target, then settles back. Zero speed at both ends.
+    static func snap(_ f: Double, overshoot o: Double = 0.12) -> Double {
+        func s(_ x: Double) -> Double { x * x * (3 - 2 * x) }
+        if f <= 0 { return 0 }
+        if f >= 1 { return 1 }
+        if f < 0.65 { return (1 + o) * s(f / 0.65) }
+        return 1 + o - o * s((f - 0.65) / 0.35)
     }
 
-    /// The pose of a bot of this kind, `t` seconds in, for this seed.
-    public static func sample(for body: MeepleIcon.Body, at t: Double, seed: UInt64 = 1) -> GazePose {
-        let p = personality(body)
-        let slotLen = 1.5 / p.pace
-        let beat = Int((t / slotLen).rounded(.down))
-        let phase = t - Double(beat) * slotLen
+    /// 0 at the edges of a window, 1 in the middle, smooth in and out.
+    private static func bump(_ x: Double) -> Double { let s = sin(.pi * max(0, min(1, x))); return s * s }
 
-        // Ease from the last beat's pose to this beat's, starting after a random pause.
-        let delay = rand(seed, beat, 11) * 0.45 * slotLen
-        let dur = (0.25 + 0.4 * rand(seed, beat, 12)) / p.pace
-        let f = max(0, min(1, (phase - delay) / dur))
-        let e = f * f * (3 - 2 * f)
-        var pose = mix(target(p, seed, beat - 1), target(p, seed, beat), e)
+    /// A hop over x in 0...1: up and stretched, then a squashed landing.
+    private static func hop(_ pose: inout GazePose, _ x: Double, height: Double) {
+        guard x > 0, x < 1 else { return }
+        if x < 0.75 {
+            let u = x / 0.75
+            pose.sway.height -= height * sin(.pi * u)
+            pose.squash += CGFloat(0.06 * sin(.pi * u) * (1 - u))
+        } else {
+            pose.squash -= CGFloat(0.1 * sin(.pi * (x - 0.75) / 0.25))
+        }
+    }
 
-        // Occasionally: a hop, a head shake, or a nod. These ride on top of the move.
+    /// The extras started in `beat`, at `phase` seconds after that beat began.
+    private static func extras(_ pose: inout GazePose, _ p: Personality, _ seed: UInt64, _ beat: Int, _ phase: Double, _ slot: Double) {
+        guard phase >= 0 else { return }
         if rand(seed, beat, 20) < p.hop {
-            let start = rand(seed, beat, 21) * slotLen * 0.5, w = 0.5 / p.pace
-            if phase >= start, phase <= start + w {
-                let x = (phase - start) / w
-                pose.sway.height -= (1.4 + p.lift) * sin(.pi * x)
-                pose.squash += CGFloat(0.05 * sin(2 * .pi * x))
-            }
+            let start = rand(seed, beat, 21) * slot * 0.6, w = 0.6 / sqrt(p.pace)
+            hop(&pose, (phase - start) / w, height: 2.4 + 1.4 * p.lift)
         }
         if rand(seed, beat, 30) < p.shake {
-            let start = rand(seed, beat, 31) * slotLen * 0.4, w = 1.0 / p.pace
-            if phase >= start, phase <= start + w {
-                let x = (phase - start) / w
-                pose.tilt += 12 * sin(2 * .pi * 2 * x) * (1 - x)
-                pose.offset.width += 2.2 * sin(2 * .pi * 2 * x) * (1 - x)
+            let start = rand(seed, beat, 31) * slot * 0.5, w = 0.9 / sqrt(p.pace)
+            let x = (phase - start) / w
+            if x > 0, x < 1 {
+                let wave = sin(2 * .pi * 2 * x) * bump(x)
+                pose.tilt += 0.6 * p.tilt * wave
+                pose.offset.width += 3 * wave
             }
         }
         if rand(seed, beat, 40) < p.nod {
-            let start = rand(seed, beat, 41) * slotLen * 0.4, w = 0.9 / p.pace
-            if phase >= start, phase <= start + w {
-                let x = (phase - start) / w
-                let dip = sin(2 * .pi * 2 * x) * (1 - x)
-                pose.offset.height += 2.2 * dip
-                pose.sway.height += 0.9 * dip
-                pose.tilt += 3 * dip
+            let start = rand(seed, beat, 41) * slot * 0.5, w = 0.8 / sqrt(p.pace)
+            let x = (phase - start) / w
+            if x > 0, x < 1 {
+                let dip = sin(2 * .pi * 2 * x) * bump(x)
+                pose.offset.height += 3 * dip
+                pose.sway.height += 1.6 * dip
+                pose.squash -= CGFloat(0.04 * dip)
             }
+        }
+        if rand(seed, beat, 60) < p.big {
+            let start = rand(seed, beat, 61) * slot * 0.5
+            let side = rand(seed, beat, 63) < 0.5 ? -1.0 : 1.0
+            switch Int(rand(seed, beat, 62) * 5) {
+            case 0: // spin-wiggle: a fast side-to-side wiggle
+                let x = (phase - start) / 1.1
+                if x > 0, x < 1 {
+                    let wave = sin(2 * .pi * 2.5 * x) * bump(x)
+                    pose.tilt += 0.85 * p.tilt * wave
+                    pose.sway.width += 0.6 * p.sway * wave
+                    pose.offset.width -= 2.5 * wave
+                }
+            case 1: // double hop
+                let w = 0.45
+                let x = (phase - start) / w
+                hop(&pose, x, height: 3 + 1.4 * p.lift)
+                hop(&pose, x - 1, height: 2.2 + p.lift)
+            case 2: // a slow look all the way round
+                let x = (phase - start) / 1.6
+                if x > 0, x < 1 {
+                    let env = bump(x)
+                    pose.offset.width += side * 5 * sin(2 * .pi * x) * env
+                    pose.offset.height -= 1.5 * env
+                    pose.tilt += side * 0.5 * p.tilt * sin(2 * .pi * x) * env
+                }
+            case 3: // a big nod
+                let x = (phase - start) / 0.7
+                if x > 0, x < 1 {
+                    let dip = bump(x)
+                    pose.offset.height += 4 * dip
+                    pose.sway.height += 2.4 * dip
+                    pose.squash -= CGFloat(0.06 * dip)
+                }
+            default: // a curious head tilt, held a moment
+                let x = (phase - start) / 1.7
+                if x > 0, x < 1 {
+                    let env = x < 0.25 ? snap(x / 0.25) : (x > 0.78 ? 1 - snap((x - 0.78) / 0.22, overshoot: 0) : 1)
+                    pose.tilt += side * 0.9 * p.tilt * env
+                    pose.offset.height -= 2 * env
+                    pose.offset.width += side * 2 * env
+                }
+            }
+        }
+    }
+
+    /// The pose of a bot of this kind, `t` seconds in, for this seed. `energy` 1 is normal, see `idle` and `busy`.
+    public static func sample(for body: MeepleIcon.Body, at t: Double, seed: UInt64 = 1, energy: Double = 1) -> GazePose {
+        let p = tuned(body, seed, energy)
+        let slotLen = 1.0 / p.pace
+        let beat = Int((t / slotLen).rounded(.down))
+        let phase = t - Double(beat) * slotLen
+
+        // Snap from the last beat's pose to this beat's, starting after a random pause.
+        let delay = rand(seed, beat, 11) * 0.35 * slotLen
+        let dur = min(slotLen * 0.65, 0.42 + 0.3 * rand(seed, beat, 12))
+        var pose = target(p, seed, beat - 1).mixed(with: target(p, seed, beat), snap((phase - delay) / dur))
+        pose.openness = 1
+
+        // Extras started this beat or in the two before (so a long move is never cut off at a beat edge).
+        for back in 0...2 { extras(&pose, p, seed, beat - back, phase + Double(back) * slotLen, slotLen) }
+
+        // Always alive: breathing and a slow sway, on their own clocks per bot.
+        let breath = 2.6 + rand(seed, Int.min, 92) * 1.2, swayP = 3.4 + rand(seed, Int.min, 93) * 1.6
+        let ph1 = rand(seed, Int.min, 94) * 2 * .pi, ph2 = rand(seed, Int.min, 95) * 2 * .pi
+        let e = max(0.1, energy)
+        pose.squash += CGFloat(0.035 * sin(2 * .pi * t * e / breath + ph1))
+        pose.tilt += 3.5 * sin(2 * .pi * t / swayP + ph2)
+        pose.sway.width += 0.8 * sin(2 * .pi * t / swayP + ph2)
+
+        // Working: a quick, steady bounce on top of everything.
+        if energy > 1 {
+            let k = min(1, (energy - 1) / 0.4)
+            let b = abs(sin(.pi * t * 2.4 + ph1))
+            pose.sway.height -= 2.0 * k * b
+            pose.squash += CGFloat(0.03 * k * (b - 0.5))
         }
 
         // Blinks at random moments, sometimes twice in a row.
         if rand(seed, beat, 50) < 0.6 {
-            let m = 0.2 + rand(seed, beat, 51) * max(0.1, slotLen - 0.4)
+            let m = 0.15 + rand(seed, beat, 51) * max(0.1, slotLen - 0.35)
             var moments = [m]
-            if rand(seed, beat, 52) < 0.2 { moments.append(m + 0.3) }
-            for mm in moments where abs(phase - mm) < 0.1 { pose.openness = CGFloat(abs(phase - mm) / 0.1) }
+            if rand(seed, beat, 52) < 0.2 { moments.append(m + 0.25) }
+            for mm in moments where abs(phase - mm) < 0.08 { pose.openness = min(pose.openness, CGFloat(abs(phase - mm) / 0.08)) }
         }
+
+        // Keep everything in bounds: the face stays inside the head, the head near its spot.
+        func clamp(_ v: Double, _ m: Double) -> Double { max(-m, min(m, v)) }
+        pose.offset = CGSize(width: clamp(pose.offset.width, MeepleGeometry.maxLook.width),
+                             height: clamp(pose.offset.height, MeepleGeometry.maxLook.height))
+        pose.tilt = clamp(pose.tilt, maxTilt)
+        pose.sway = CGSize(width: clamp(pose.sway.width, maxSway.width), height: max(-maxSway.height, min(3, pose.sway.height)))
+        pose.squash = max(squashRange.lowerBound, min(squashRange.upperBound, pose.squash))
         return pose
     }
 }

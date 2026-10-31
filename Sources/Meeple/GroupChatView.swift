@@ -42,7 +42,7 @@ struct GroupChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 ForEach(chat.members.prefix(4)) { member in
                     BotAvatar(bot: member, size: 26, awake: chat.typing.contains(member.id))
                 }

@@ -136,7 +136,8 @@ struct BotRow: View {
 
     var body: some View {
         Button(action: select) {
-            HStack(spacing: 9) {
+            // A little extra room after the head so its sway and lean never touch the name.
+            HStack(spacing: 12) {
                 if let chat { LiveBotAvatar(bot: bot, chat: chat) } else { BotAvatar(bot: bot, size: 36, awake: false) }
                 Text(bot.name)
                     .font(.system(size: 14, weight: .medium))
@@ -250,7 +251,8 @@ struct GroupRow: View {
 
     var body: some View {
         Button(action: select) {
-            HStack(spacing: 9) {
+            // A little extra room after the head so its sway and lean never touch the name.
+            HStack(spacing: 12) {
                 let members = group.memberIDs.compactMap { id in bots.first { $0.id == id } }
                 if let chat { LiveGroupCluster(members: members, chat: chat) } else { GroupAvatarCluster(members: members) }
                 Text(group.name)

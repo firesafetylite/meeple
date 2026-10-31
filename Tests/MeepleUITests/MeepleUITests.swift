@@ -152,6 +152,40 @@ final class MeepleUITests: XCTestCase {
             .write(to: dir.appendingPathComponent("mascot.png"))
     }
 
+    /// A motion strip: a few heads over four seconds of working motion, plus the extreme poses, into
+    /// /tmp/meeple-faces/motion-live.png. Each cell is the avatar's own frame (dashed) with room around it.
+    func testRenderMotionStrip() throws {
+        let dir = URL(fileURLWithPath: "/tmp/meeple-faces")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bodies: [MeepleIcon.Body] = [.round, .cat, .mushroom, .drop, .ghost, .square]
+        let times = (0..<12).map { 400 + Double($0) * 0.35 }
+        let extremes = [
+            GazePose(offset: CGSize(width: 7, height: 5), openness: 1, tilt: Gaze.maxTilt, sway: CGSize(width: Gaze.maxSway.width, height: -Gaze.maxSway.height), squash: Gaze.squashRange.upperBound),
+            GazePose(offset: CGSize(width: -7, height: -5), openness: 1, tilt: -Gaze.maxTilt, sway: CGSize(width: -Gaze.maxSway.width, height: 3), squash: Gaze.squashRange.lowerBound),
+        ]
+        func cell(_ body: MeepleIcon.Body, _ pose: GazePose, _ size: CGFloat) -> some View {
+            PosedAvatar(icon: MeepleIcon(body: body), fill: Color(hex: "#9CC8F0"), face: MeepleTheme.faceInk, size: size, pose: pose)
+                .frame(width: size, height: size)
+                .overlay(Rectangle().stroke(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                .padding(size * 0.3)
+        }
+        let strip = VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(bodies.enumerated()), id: \.offset) { i, body in
+                HStack(spacing: 0) {
+                    ForEach(Array(times.enumerated()), id: \.offset) { _, t in
+                        cell(body, BotAvatar.pose(for: body, at: t, seed: UInt64(i + 1), busy: 1), 56)
+                    }
+                    Rectangle().fill(Color.white.opacity(0.3)).frame(width: 1, height: 80)
+                    ForEach(Array(extremes.enumerated()), id: \.offset) { _, g in cell(body, g, 56) }
+                    ForEach(Array(times.prefix(4).enumerated()), id: \.offset) { _, t in
+                        cell(body, BotAvatar.pose(for: body, at: t + 1, seed: UInt64(i + 1), busy: 0), 28)
+                    }
+                }
+            }
+        }.padding(12).background(Color(white: 0.13))
+        try Self.png(strip, scale: 1).write(to: dir.appendingPathComponent("motion-live.png"))
+    }
+
     /// The app icon: a flat 1024 master plus the two Icon Composer layers (head, face), into /tmp/meeple-faces/icon.
     /// `Resources/Icon/make-icon.sh` runs this and copies the results into the repo.
     func testRenderAppIcon() throws {
