@@ -58,6 +58,8 @@ struct MeepleApp: App {
                 Button("Memory…") { ui.open(.botsMenuMemory(model.selectedBotID)) }
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                     .disabled(model.selectedBotID == nil)
+                Button("New Group Chat…") { ui.groupEditor = .create }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                 Button(teamPanelHidden ? "Show Team Activity" : "Hide Team Activity") { teamPanelHidden.toggle() }
@@ -88,6 +90,12 @@ final class UIState: ObservableObject {
     }
 
     @Published var editor: Editor?
+    enum GroupEditor: Identifiable, Equatable {
+        case create
+        case edit(UUID)
+        var id: String { if case .edit(let u) = self { return "edit-\(u)" } else { return "create" } }
+    }
+    @Published var groupEditor: GroupEditor?
     @Published var renaming: UUID?
     @Published var renameText = ""
     @Published var confirmingDelete: UUID?

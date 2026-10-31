@@ -7,9 +7,11 @@ public enum BotError: LocalizedError, Equatable {
     case jobTooLong
     case notFound
     case duplicateName
+    case invalid(String)
 
     public var errorDescription: String? {
         switch self {
+        case .invalid(let text): return text
         case .emptyName: return "Give the bot a name."
         case .nameTooLong: return "Keep the name under \(AppModel.maxNameLength) characters."
         case .jobTooLong: return "Keep the job to one or two sentences (under \(AppModel.maxJobLength) characters)."
@@ -31,6 +33,10 @@ public final class AppModel: ObservableObject {
 
     @Published public private(set) var bots: [Bot] = []
     @Published public private(set) var selectedBotID: UUID?
+    @Published public private(set) var groups: [GroupChat] = []
+    /// When set, the group chat shows instead of a bot's chat.
+    @Published public private(set) var selectedGroupID: UUID?
+    private var groupChats: [UUID: GroupChatViewModel] = [:]
     @Published public private(set) var settings: AppSettings
     @Published public private(set) var hasAPIKey = false
     @Published public var errorMessage: String?
@@ -76,6 +82,7 @@ public final class AppModel: ObservableObject {
         self.router = TeamRouter(storage: storage, limits: loaded.limits, usage: meter)
         self.connectors = ConnectorManager(root: storage.root, secrets: secrets)
         self.bots = storage.loadBots()
+        self.groups = storage.loadGroups()
         router.host = self
         connectors.isPaused = { [weak self] in (self?.isPaused ?? true) || (self?.isAsleep ?? true) }
         if let saved = settings.selectedBotID, bots.contains(where: { $0.id == saved }) {
@@ -342,6 +349,7 @@ public final class AppModel: ObservableObject {
         if loopPauses.removeValue(forKey: id) != nil { saveLoopPauses() }
         bots.remove(at: index)
         connectors.forgetBot(id)
+        removeMember(id)
         for var other in bots where other.allowedTeammates.contains(id) {
             other.allowedTeammates.removeAll { $0 == id }
             try? save(other)
@@ -354,6 +362,7 @@ public final class AppModel: ObservableObject {
 
     public func select(_ id: UUID?) {
         guard id == nil || bot(id!) != nil else { return }
+        selectedGroupID = nil
         selectedBotID = id
         if let id, var bot = bot(id), bot.hasUnread {
             bot.hasUnread = false
@@ -361,6 +370,75 @@ public final class AppModel: ObservableObject {
         }
         settings.selectedBotID = id
         try? storage.saveSettings(settings)
+    }
+
+    // MARK: Group chats
+
+    public static let maxGroupMembers = 8
+
+    /// The chat for a group, created on first use.
+    public func groupChat(for id: UUID) -> GroupChatViewModel? {
+        if let existing = groupChats[id] { return existing }
+        guard let group = groups.first(where: { $0.id == id }) else { return nil }
+        let vm = GroupChatViewModel(group: group, storage: storage, host: self)
+        groupChats[id] = vm
+        return vm
+    }
+
+    @discardableResult
+    public func createGroup(name: String, memberIDs: [UUID]) throws -> GroupChat {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let members = memberIDs.filter { bot($0) != nil }
+        guard !trimmed.isEmpty else { throw BotError.invalid("Give the group chat a name.") }
+        guard members.count >= 2 else { throw BotError.invalid("Pick at least two bots for a group chat.") }
+        guard members.count <= Self.maxGroupMembers else { throw BotError.invalid("A group chat can have up to \(Self.maxGroupMembers) bots.") }
+        let group = GroupChat(name: String(trimmed.prefix(Self.maxNameLength)), memberIDs: members)
+        groups.append(group)
+        try storage.saveGroups(groups)
+        selectGroup(group.id)
+        return group
+    }
+
+    public func updateGroup(id: UUID, name: String, memberIDs: [UUID]) throws {
+        guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let members = memberIDs.filter { bot($0) != nil }
+        guard !trimmed.isEmpty else { throw BotError.invalid("Give the group chat a name.") }
+        guard members.count >= 2 else { throw BotError.invalid("Pick at least two bots for a group chat.") }
+        groups[i].name = String(trimmed.prefix(Self.maxNameLength))
+        groups[i].memberIDs = members
+        try storage.saveGroups(groups)
+        groupChats[id]?.update(groups[i])
+    }
+
+    public func deleteGroup(id: UUID) {
+        guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
+        groupChats[id]?.stop()
+        groupChats[id] = nil
+        storage.deleteGroupMessages(id)
+        groups.remove(at: index)
+        try? storage.saveGroups(groups)
+        if selectedGroupID == id { selectedGroupID = nil }
+    }
+
+    public func selectGroup(_ id: UUID?) {
+        guard id == nil || groups.contains(where: { $0.id == id }) else { return }
+        selectedGroupID = id
+    }
+
+    /// A bot that was deleted leaves its groups; a group left with one bot is removed.
+    private func removeMember(_ botID: UUID) {
+        var changed = false
+        for group in groups where group.memberIDs.contains(botID) {
+            if group.memberIDs.count <= 2 {
+                deleteGroup(id: group.id)
+            } else if let i = groups.firstIndex(where: { $0.id == group.id }) {
+                groups[i].memberIDs.removeAll { $0 == botID }
+                groupChats[group.id]?.update(groups[i])
+                changed = true
+            }
+        }
+        if changed { try? storage.saveGroups(groups) }
     }
 
     private func save(_ bot: Bot) throws {
@@ -452,4 +530,16 @@ extension AppModel: TeamHost {
         }
         saveLoopPauses()
     }
+}
+
+
+extension AppModel: GroupHost {
+    public var groupBots: [Bot] { bots }
+    public var groupIsPaused: Bool { isPaused }
+    public var groupIsAsleep: Bool { isAsleep }
+    public var groupModel: String { settings.model }
+    public var groupThinkingLevel: ThinkingLevel { settings.thinkingLevel }
+    public var groupUsage: UsageMeter { usage }
+    public func groupProvider() -> ChatProvider { makeProvider(settings, secrets) }
+    public func groupMemoryNotes(for botID: UUID) -> [MemoryNote] { memory(for: botID)?.notes ?? [] }
 }

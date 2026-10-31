@@ -29,7 +29,7 @@ struct SidebarView: View {
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(visibleBots) { bot in
-                        BotRow(bot: bot, chat: model.chat(for: bot.id), selected: ui.teamFeed == nil && bot.id == model.selectedBotID) { ui.teamFeed = nil; model.select(bot.id) }
+                        BotRow(bot: bot, chat: model.chat(for: bot.id), selected: ui.teamFeed == nil && model.selectedGroupID == nil && bot.id == model.selectedBotID) { ui.teamFeed = nil; model.select(bot.id) }
                             .contextMenu {
                                 Button("Rename…") {
                                     ui.renameText = bot.name
@@ -47,6 +47,35 @@ struct SidebarView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 6)
                     }
+                    Text("Group Chats")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(MeepleTheme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
+                    ForEach(model.groups) { group in
+                        GroupRow(group: group, bots: model.bots,
+                                 selected: ui.teamFeed == nil && model.selectedGroupID == group.id) {
+                            ui.teamFeed = nil
+                            model.selectGroup(group.id)
+                        }
+                        .contextMenu {
+                            Button("Edit Group…") { ui.groupEditor = .edit(group.id) }
+                        }
+                    }
+                    Button { ui.groupEditor = .create } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "person.3").font(.system(size: 14)).frame(width: 36)
+                            Text("New Group Chat")
+                            Spacer()
+                        }
+                        .foregroundStyle(MeepleTheme.muted)
+                        .padding(.horizontal, 10)
+                        .frame(height: 40)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.bots.count < 2)
+                    .help(model.bots.count < 2 ? "Make two bots first" : "New Group Chat (⇧⌘N)")
                     Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: {
                         HStack(spacing: 9) {
                             Image(systemName: "text.alignleft").font(.system(size: 15)).frame(width: 36)
@@ -135,6 +164,40 @@ struct BotRow: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 54)
+            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+
+struct GroupRow: View {
+    let group: GroupChat
+    let bots: [Bot]
+    let selected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 9) {
+                ZStack {
+                    ForEach(Array(group.memberIDs.compactMap { id in bots.first { $0.id == id } }.prefix(3).enumerated()), id: \.offset) { i, bot in
+                        BotAvatar(bot: bot, size: 22, awake: nil)
+                            .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 1.5))
+                            .offset(x: CGFloat(i - 1) * 7, y: CGFloat(i % 2 == 0 ? -4 : 4))
+                    }
+                }
+                .frame(width: 36, height: 36)
+                Text(group.name)
+                    .font(.system(size: 14, weight: .medium))
+                    .lineLimit(1)
+                    .foregroundStyle(MeepleTheme.text)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 48)
             .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
             .contentShape(Rectangle())
         }

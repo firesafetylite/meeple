@@ -28,6 +28,9 @@ struct ContentView: View {
                     if let request = ui.teamFeed {
                         TeamFeedView(router: model.router, focus: request.focus)
                             .id(request.id)
+                    } else if let gid = model.selectedGroupID, let group = model.groupChat(for: gid) {
+                        GroupChatView(chat: group)
+                            .id(gid)
                     } else if let id = model.selectedBotID, let chat = model.chat(for: id) {
                         ChatView(chat: chat)
                             .id(id)
@@ -51,6 +54,10 @@ struct ContentView: View {
         .sheet(item: $ui.botSettings) { request in
             BotSettingsView(model: model, request: request,
                             onDelete: { ui.confirmingDelete = $0 })
+        }
+        .sheet(item: $ui.groupEditor) { editor in
+            GroupEditorSheet(editor: editor)
+                .environmentObject(model)
         }
         .sheet(item: $ui.editor) { editor in
             BotEditorSheet(editor: editor)

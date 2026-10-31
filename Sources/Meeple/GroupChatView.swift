@@ -1,0 +1,296 @@
+import SwiftUI
+import MeepleCore
+import MeepleUI
+
+/// A group chat: you and several bots in one conversation.
+struct GroupChatView: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var ui: UIState
+    @ObservedObject var chat: GroupChatViewModel
+
+    private func bot(_ id: UUID?) -> Bot? { id.flatMap { model.bot($0) } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Hairline()
+            if model.isPaused {
+                HStack(spacing: 8) {
+                    Image(systemName: "pause").foregroundStyle(MeepleTheme.muted)
+                    Text("Meeple is paused. Nobody replies until you resume.")
+                    Spacer()
+                    Button("Resume All") { model.resumeAll() }.buttonStyle(MeepleButtonStyle())
+                }
+                .font(.system(size: 12.5))
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background(MeepleTheme.field)
+                Hairline()
+            }
+            messagesList
+            composer
+        }
+        .background(MeepleTheme.window)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: -10) {
+                ForEach(chat.members.prefix(4)) { member in
+                    BotAvatar(bot: member, size: 28, awake: chat.typing.contains(member.id))
+                        .overlay(Circle().strokeBorder(MeepleTheme.window, lineWidth: 2))
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(chat.group.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(chat.members.map(\.name).joined(separator: ", "))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button { ui.groupEditor = .edit(chat.group.id) } label: { Label("Edit Group", systemImage: "pencil") }
+                .buttonStyle(MeepleQuietButtonStyle())
+                .help("Rename the group or change who is in it")
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 52)
+    }
+
+    private var messagesList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if chat.messages.isEmpty {
+                        VStack(spacing: 6) {
+                            Text("Say something to the group").font(.system(size: 14, weight: .semibold))
+                            Text("Every bot answers in turn and can reply to each other. Write @Name to talk to just one bot.")
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(MeepleTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 80)
+                    }
+                    ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
+                        let prev = index > 0 ? chat.messages[index - 1] : nil
+                        let sameSender = prev?.senderBotID == message.senderBotID && prev?.isError == message.isError
+                        GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender)
+                            .padding(.top, index == 0 ? 0 : (sameSender ? 3 : 12))
+                            .id(message.id)
+                    }
+                    ForEach(chat.typing.filter { id in !chat.messages.contains { $0.senderBotID == id && $0.id == chat.messages.last?.id } }, id: \.self) { id in
+                        if let b = bot(id) {
+                            HStack(spacing: 8) {
+                                BotAvatar(bot: b, size: 24, awake: true)
+                                ThinkingDots()
+                                    .padding(.horizontal, 13).padding(.vertical, 8)
+                                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
+                                Spacer()
+                            }
+                            .padding(.top, 12)
+                        }
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .frame(maxWidth: ChatLayout.columnWidth)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: chat.messages) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: chat.typing) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+
+    private var composer: some View {
+        let empty = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 8) {
+            TextField("Message \(chat.group.name)", text: $chat.draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .lineLimit(1...6)
+                .padding(.vertical, 4)
+                .onSubmit { chat.sendDraft() }
+                .disabled(model.isPaused)
+            if chat.isRunning {
+                Button { chat.stop() } label: { roundIcon("stop.fill") }
+                    .buttonStyle(.plain)
+                    .help("Stop")
+            } else {
+                Button { chat.sendDraft() } label: { roundIcon("arrow.up").opacity(empty || model.isPaused ? 0.4 : 1) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(model.isPaused || empty)
+                    .help("Send (Return)")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 7)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
+        .frame(maxWidth: ChatLayout.columnWidth)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 18)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func roundIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(MeepleTheme.onAccent)
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(MeepleTheme.accent))
+    }
+}
+
+/// You on the right in an accent bubble; each bot on the left with its face and name.
+struct GroupMessageRow: View {
+    let message: GroupMessage
+    let bot: Bot?
+    let showSender: Bool
+
+    var body: some View {
+        if message.isUser && !message.isError {
+            HStack {
+                Spacer(minLength: 50)
+                MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                    .padding(.horizontal, 13).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
+                    .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
+            }
+        } else if message.isUser {
+            Text(message.text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(MeepleTheme.danger)
+                .frame(maxWidth: .infinity)
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                if showSender, let bot {
+                    BotAvatar(bot: bot, size: 24, awake: nil)
+                } else {
+                    Color.clear.frame(width: 24, height: 24)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    if showSender {
+                        Text(message.senderName)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(MeepleTheme.muted)
+                            .padding(.leading, 4)
+                    }
+                    Group {
+                        if message.isError {
+                            Text(message.text).font(.system(size: 14)).foregroundStyle(MeepleTheme.danger)
+                        } else {
+                            MarkdownText(message.text, color: MeepleTheme.text, codeBackground: MeepleTheme.text.opacity(0.08))
+                        }
+                    }
+                    .padding(.horizontal, 13).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.bubble))
+                }
+                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+                Spacer(minLength: 50)
+            }
+        }
+    }
+}
+
+/// New Group Chat / Edit Group sheet: a name and the bots in it.
+struct GroupEditorSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let editor: UIState.GroupEditor
+
+    @State private var name = ""
+    @State private var picked: Set<UUID> = []
+    @State private var error: String?
+    @State private var confirmingDelete = false
+
+    private var editingID: UUID? {
+        if case .edit(let id) = editor { return id }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(editingID == nil ? "New Group Chat" : "Edit Group").font(.system(size: 16, weight: .semibold))
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Name").font(.system(size: 12, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                TextField("Planning crew", text: $name)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 10).frame(height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(MeepleTheme.hairline))
+            }
+            Text("Bots in the group (pick at least two)").font(.system(size: 12, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(model.bots) { bot in
+                        Button {
+                            if picked.contains(bot.id) { picked.remove(bot.id) }
+                            else if picked.count < AppModel.maxGroupMembers { picked.insert(bot.id) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                BotAvatar(bot: bot, size: 28, awake: nil)
+                                Text(bot.name).font(.system(size: 14))
+                                Spacer()
+                                Image(systemName: picked.contains(bot.id) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(picked.contains(bot.id) ? MeepleTheme.pastel : MeepleTheme.muted)
+                            }
+                            .padding(.horizontal, 8).frame(height: 40)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(picked.contains(bot.id) ? MeepleTheme.selection : .clear))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(minHeight: 120, maxHeight: 300)
+            if model.bots.count < 2 {
+                Text("Make at least two bots first.").foregroundStyle(MeepleTheme.muted).font(.callout)
+            }
+            if let error {
+                Text(error).foregroundStyle(MeepleTheme.danger).font(.callout)
+            }
+            HStack(spacing: 6) {
+                if let id = editingID {
+                    Button("Delete Group…") { confirmingDelete = true }
+                        .buttonStyle(.plain).foregroundStyle(MeepleTheme.danger)
+                        .confirmationDialog("Delete this group chat?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                            Button("Delete Group and its Messages", role: .destructive) { model.deleteGroup(id: id); dismiss() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: { Text("The bots stay. Only this group's messages are removed.") }
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(MeepleButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(editingID == nil ? "Create" : "Save", action: save)
+                    .buttonStyle(MeepleButtonStyle(primary: true))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || picked.count < 2)
+            }
+        }
+        .padding(EdgeInsets(top: 18, leading: 22, bottom: 16, trailing: 22))
+        .frame(width: 380)
+        .background(MeepleTheme.window)
+        .onAppear {
+            if let id = editingID, let g = model.groups.first(where: { $0.id == id }) {
+                name = g.name
+                picked = Set(g.memberIDs)
+            }
+        }
+    }
+
+    private func save() {
+        let ordered = model.bots.map(\.id).filter(picked.contains)
+        do {
+            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered) }
+            else {
+                try model.createGroup(name: name, memberIDs: ordered)
+            }
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
