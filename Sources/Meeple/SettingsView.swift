@@ -87,6 +87,39 @@ struct SettingsView: View {
                     catch { status = error.localizedDescription }
                 }
             }
+            Section("Running commands") {
+                Toggle("Keep bot commands in a sandbox", isOn: Binding(
+                    get: { model.settings.commandSandbox },
+                    set: { on in
+                        do { try model.setCommandSandbox(on); status = on ? "Sandbox on." : "Sandbox off. Approved commands can now change anything you can." }
+                        catch { status = error.localizedDescription }
+                    }))
+                Text(model.settings.commandSandbox
+                     ? "Bots can run commands only after you approve each one. With the sandbox on, a command can only change files in that bot's own workspace folder, and can't read Meeple's data or your SSH keys."
+                     : "The sandbox is off. Each command still needs your approval, but once approved it runs with all your access: it can change or delete any of your files and use your logins.")
+                    .font(.caption)
+                    .foregroundStyle(model.settings.commandSandbox ? Color.secondary : Color.red)
+            }
+            Section("Approvals") {
+                Toggle("Always allow everything (never ask)", isOn: Binding(
+                    get: { model.settings.alwaysAllowAll },
+                    set: { on in
+                        do { try model.setAlwaysAllowAll(on); status = on ? "Bots will no longer ask before acting." : "Bots will ask again." }
+                        catch { status = error.localizedDescription }
+                    }))
+                Text(model.settings.alwaysAllowAll
+                     ? "Every bot action that used to need approval now runs on its own, including commands, file writes and connector actions that change things."
+                     : "Otherwise each risky action shows a card. Pressing “Always allow” on a card turns approvals off for just that tool, and it shows up below.")
+                    .font(.caption)
+                    .foregroundStyle(model.settings.alwaysAllowAll ? Color.red : Color.secondary)
+                ForEach(model.settings.alwaysAllow.sorted(), id: \.self) { name in
+                    HStack {
+                        Text(name).font(.system(size: 12, design: .monospaced))
+                        Spacer()
+                        Button("Ask again") { try? model.setAlwaysAllow(tool: name, false) }
+                    }
+                }
+            }
             Section("When the window is closed") {
                 Text("Closing the window keeps Meeple running in the menu bar, so replies and team tasks continue. Quit from the menu bar item or with ⌘Q.")
                     .font(.caption).foregroundStyle(.secondary)

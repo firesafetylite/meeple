@@ -81,6 +81,7 @@ public final class AppModel: ObservableObject {
         let loaded = storage.loadSettings()
         let meter = UsageMeter(storage: storage, limits: loaded.limits)
         self.settings = loaded
+        Workspace.sandboxEnabled = loaded.commandSandbox
         self.usage = meter
         self.router = TeamRouter(storage: storage, limits: loaded.limits, usage: meter)
         self.connectors = ConnectorManager(root: storage.root, secrets: secrets)
@@ -133,6 +134,11 @@ public final class AppModel: ObservableObject {
         vm.maxToolRounds = maxToolRounds
         vm.router = router
         vm.usage = usage
+        vm.isAlwaysAllowed = { [weak self] name in
+            guard let s = self?.settings else { return false }
+            return s.alwaysAllowAll || s.alwaysAllow.contains(name)
+        }
+        vm.onAlwaysAllow = { [weak self] name in try? self?.setAlwaysAllow(tool: name, true) }
         vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
         vm.isSystemAsleep = isAsleep
         vm.thinkingLevel = settings.thinkingLevel
@@ -498,6 +504,32 @@ public final class AppModel: ObservableObject {
             vm.thinkingLevel = next.thinkingLevel
             vm.provider = makeProvider(next, secrets)
         }
+    }
+
+    /// Always allow (or ask again for) one tool.
+    public func setAlwaysAllow(tool: String, _ on: Bool) throws {
+        var next = settings
+        next.alwaysAllow.removeAll { $0 == tool }
+        if on { next.alwaysAllow.append(tool) }
+        try storage.saveSettings(next)
+        settings = next
+    }
+
+    /// Master switch: never show approval cards.
+    public func setAlwaysAllowAll(_ on: Bool) throws {
+        var next = settings
+        next.alwaysAllowAll = on
+        try storage.saveSettings(next)
+        settings = next
+    }
+
+    /// Turns the command sandbox for bot shell commands on or off.
+    public func setCommandSandbox(_ on: Bool) throws {
+        var next = settings
+        next.commandSandbox = on
+        try storage.saveSettings(next)
+        settings = next
+        Workspace.sandboxEnabled = on
     }
 
     /// Saves the team limits and daily budget (values are clamped to sane ranges).

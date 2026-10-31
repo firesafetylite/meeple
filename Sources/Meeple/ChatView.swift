@@ -467,6 +467,9 @@ struct ApprovalCard: View {
                     Spacer()
                     Button("Deny") { chat.deny(message.id) }
                         .buttonStyle(MeepleButtonStyle())
+                    Button("Always allow") { chat.approveAlways(message.id) }
+                        .buttonStyle(MeepleButtonStyle())
+                        .help("Approve this and stop asking for “\(info?.toolName ?? "this tool")”. You can turn it back on in Settings.")
                     Button("Approve") { chat.approve(message.id) }
                         .buttonStyle(MeepleButtonStyle(primary: true))
                 }

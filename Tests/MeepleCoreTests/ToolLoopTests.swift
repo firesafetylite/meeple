@@ -25,7 +25,7 @@ final class ToolLoopTests: XCTestCase {
         vm.send(text: "hi")
         await vm.waitForReply()
         let names = provider.requests.first?.tools.map(\.name) ?? []
-        XCTAssertEqual(names, ["remember", "forget", "get_current_time", "write_note_file", "set_thinking"])
+        XCTAssertEqual(names, ["remember", "forget", "get_current_time", "write_note_file", "list_files", "read_file", "write_file", "run_command", "set_thinking"])
         XCTAssertEqual(provider.requests.first?.tools.first { $0.name == "write_note_file" }?.risk, .risky)
     }
 

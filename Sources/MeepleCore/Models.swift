@@ -406,10 +406,19 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// permission is asked only when the user turns this on.
     public var notificationsEnabled: Bool
     public var thinkingLevel: ThinkingLevel
+    /// Bot shell commands run in a sandbox that limits where they can write and what they can read. The user can turn it off.
+    public var commandSandbox: Bool
+    /// Tools the user chose to always allow (no approval card), and a master switch for all of them.
+    public var alwaysAllow: [String]
+    public var alwaysAllowAll: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
-                limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto) {
+                limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
+                commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false) {
+        self.alwaysAllow = alwaysAllow
+        self.alwaysAllowAll = alwaysAllowAll
+        self.commandSandbox = commandSandbox
         self.thinkingLevel = thinkingLevel
         self.limits = limits
         self.notificationsEnabled = notificationsEnabled
@@ -428,6 +437,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         limits = try c.decodeIfPresent(TeamLimits.self, forKey: .limits) ?? TeamLimits()
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? false
         thinkingLevel = try c.decodeIfPresent(ThinkingLevel.self, forKey: .thinkingLevel) ?? .auto
+        commandSandbox = try c.decodeIfPresent(Bool.self, forKey: .commandSandbox) ?? true
+        alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow) ?? []
+        alwaysAllowAll = try c.decodeIfPresent(Bool.self, forKey: .alwaysAllowAll) ?? false
     }
 }
 

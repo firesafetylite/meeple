@@ -57,6 +57,9 @@ public final class ChatViewModel: ObservableObject {
     private var haltStatus: ApprovalStatus?
     private var pendingApprovals: [UUID: CheckedContinuation<ApprovalStatus, Never>] = [:]
     private var approvalTimers: [UUID: Task<Void, Never>] = [:]
+    /// Says whether the user has chosen to always allow this tool. Only the user's Settings change it.
+    public var isAlwaysAllowed: (String) -> Bool = { _ in false }
+    public var onAlwaysAllow: ((String) -> Void)?
     /// What is already on disk, so saving only appends what changed.
     private var saved: [UUID: ChatMessage] = [:]
 
@@ -344,6 +347,12 @@ public final class ChatViewModel: ObservableObject {
     public var pendingApprovalIDs: [UUID] { Array(pendingApprovals.keys) }
 
     public func approve(_ cardID: UUID) { resolveApproval(cardID, .approved) }
+    /// Approves this one and stops asking for this tool from now on (the user can undo it in Settings).
+    public func approveAlways(_ cardID: UUID) {
+        guard let name = messages.first(where: { $0.id == cardID })?.approval?.toolName else { return }
+        onAlwaysAllow?(name)
+        resolveApproval(cardID, .approved)
+    }
     public func deny(_ cardID: UUID) { resolveApproval(cardID, .denied) }
 
     private func resolveApproval(_ cardID: UUID, _ status: ApprovalStatus) {
@@ -459,7 +468,13 @@ public final class ChatViewModel: ObservableObject {
         guard let arguments = try? JSONValue.parse(call.arguments), case .object = arguments else {
             return "Error: the arguments were not a valid JSON object."
         }
-        if tool.definition.risk == .risky {
+        if tool.definition.risk == .risky && isAlwaysAllowed(call.name) {
+            // The user turned approvals off for this tool. Keep a record card so it stays visible.
+            messages.append(ChatMessage(role: .assistant, content: "", kind: .approval,
+                                        approval: ApprovalInfo(toolName: call.name, summary: tool.summary(for: arguments),
+                                                               arguments: arguments.jsonString, toolCallID: call.id, status: .approved)))
+            persist()
+        } else if tool.definition.risk == .risky {
             let card = ChatMessage(role: .assistant, content: "", kind: .approval,
                                    approval: ApprovalInfo(toolName: call.name, summary: tool.summary(for: arguments),
                                                           arguments: arguments.jsonString, toolCallID: call.id))
@@ -472,6 +487,7 @@ public final class ChatViewModel: ObservableObject {
         }
         do {
             var context = ToolContext(botID: bot.id, memory: memory, filesFolder: storage.filesFolder(bot.id))
+            context.dataRoot = storage.root
             context.router = router
             context.task = currentTask ?? TaskContext(taskID: UUID(), originBotID: bot.id)
             context.setThinking = { [weak self] level in

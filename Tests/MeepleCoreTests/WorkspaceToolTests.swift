@@ -1,0 +1,191 @@
+import XCTest
+@testable import MeepleCore
+
+@MainActor
+final class WorkspaceToolTests: XCTestCase {
+    var root: URL!
+    var storage: MeepleStorage!
+    let bot = Bot(name: "Coder", job: "")
+    var context: ToolContext!
+
+    override func setUp() async throws {
+        root = try makeTempRoot()
+        storage = try MeepleStorage(root: root)
+        try storage.saveBot(bot)
+        context = ToolContext(botID: bot.id, memory: BotMemory(botID: bot.id, storage: storage), filesFolder: storage.filesFolder(bot.id))
+        context.dataRoot = storage.root
+        try Data("sk-secret".utf8).write(to: root.appendingPathComponent("secrets.json"))
+    }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    func run(_ tool: any MeepleTool, _ args: JSONValue) async throws -> String { try await tool.run(args, context: context) }
+
+    func testWriteListReadWithFoldersAndAnyExtension() async throws {
+        _ = try await run(WriteFileTool(), ["path": "app/src/main.py", "text": "print('hi')\n"])
+        let top = try await run(ListFilesTool(), [:])
+        let sub = try await run(ListFilesTool(), ["path": "app/src"])
+        let body = try await run(ReadFileTool(), ["path": "app/src/main.py"])
+        XCTAssertEqual(top, "app/")
+        XCTAssertEqual(sub, "main.py")
+        XCTAssertEqual(body, "print('hi')\n")
+    }
+
+    func testPathsCannotEscapeTheWorkspace() async throws {
+        for bad in ["../x.txt", "/etc/passwd", "~/x", "a/../../x", "a/.."] {
+            do { _ = try await run(WriteFileTool(), ["path": .string(bad), "text": "x"]); XCTFail("allowed \(bad)") } catch {}
+        }
+        // A link inside the workspace that points outside is refused too.
+        try FileManager.default.createDirectory(at: context.filesFolder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: context.filesFolder.appendingPathComponent("out"), withDestinationURL: root)
+        do { _ = try await run(ReadFileTool(), ["path": "out/secrets.json"]); XCTFail("followed link") } catch {}
+        do { _ = try await run(WriteFileTool(), ["path": "out/new.txt", "text": "x"]); XCTFail("followed link") } catch {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("new.txt").path))
+    }
+
+    func testLargeFilesAreRefused() async throws {
+        do { _ = try await run(WriteFileTool(), ["path": "big.txt", "text": .string(String(repeating: "x", count: 200_001))]); XCTFail() } catch {}
+    }
+
+    func testCommandRunsInTheWorkspaceAndSeesItsFiles() async throws {
+        _ = try await run(WriteFileTool(), ["path": "hello.sh", "text": "echo hello from $(basename $(pwd))"])
+        let out = try await run(RunCommandTool(), ["command": "sh hello.sh && ls"])
+        XCTAssertTrue(out.hasPrefix("Exit 0."), out)
+        XCTAssertTrue(out.contains("hello from files"), out)
+        XCTAssertTrue(out.contains("hello.sh"), out)
+    }
+
+    func testFailingCommandReportsItsExitCode() async throws {
+        let out = try await run(RunCommandTool(), ["command": "echo oops >&2; exit 3"])
+        XCTAssertTrue(out.hasPrefix("Exit 3."), out)
+        XCTAssertTrue(out.contains("oops"), out)
+    }
+
+    func testCommandCanWriteInsideButNotOutsideTheWorkspace() async throws {
+        let outside = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("meeple-sandbox-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let inside = try await run(RunCommandTool(), ["command": "echo ok > made.txt && cat made.txt"])
+        XCTAssertTrue(inside.contains("ok"), inside)
+        let blocked = try await run(RunCommandTool(), ["command": .string("echo no > '\(outside.path)'")])
+        XCTAssertFalse(blocked.hasPrefix("Exit 0."), blocked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.path))
+    }
+
+    func testCommandCannotReadMeepleDataOrKeys() async throws {
+        let out = try await run(RunCommandTool(), ["command": .string("cat '\(root.path)/secrets.json'")])
+        XCTAssertFalse(out.contains("sk-secret"), out)
+        XCTAssertFalse(out.hasPrefix("Exit 0."), out)
+        let own = try await run(RunCommandTool(), ["command": "pwd && ls -a"])
+        XCTAssertTrue(own.hasPrefix("Exit 0."), own)
+    }
+
+    func testRunawayCommandIsStopped() async throws {
+        let start = Date()
+        let out = try await run(RunCommandTool(), ["command": "sleep 30", "timeout_seconds": .number(1)])
+        XCTAssertTrue(out.hasPrefix("Stopped after 1 seconds."), out)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+    }
+
+    func testLongOutputIsTrimmed() async throws {
+        let out = try await run(RunCommandTool(), ["command": "yes abcdefghij | head -c 100000"])
+        XCTAssertLessThan(out.count, Workspace.maxOutputCharacters + 200)
+        XCTAssertTrue(out.contains("characters cut"))
+    }
+
+    func testWriteAndRunNeedApproval() {
+        XCTAssertEqual(WriteFileTool().definition.risk, .risky)
+        XCTAssertEqual(RunCommandTool().definition.risk, .risky)
+        XCTAssertEqual(ReadFileTool().definition.risk, .safe)
+        XCTAssertEqual(ListFilesTool().definition.risk, .safe)
+    }
+}
+
+@MainActor
+final class CommandSandboxSettingTests: XCTestCase {
+    func testSandboxSettingDefaultsOnSurvivesOldFilesAndTurnsOff() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"model":"m"}"#.utf8))
+        XCTAssertTrue(old.commandSandbox)
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root); Workspace.sandboxEnabled = true }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore())
+        XCTAssertTrue(Workspace.sandboxEnabled)
+        try app.setCommandSandbox(false)
+        XCTAssertFalse(Workspace.sandboxEnabled)
+        XCTAssertFalse(try MeepleStorage(root: root).loadSettings().commandSandbox)
+        XCTAssertTrue(RunCommandTool().summary(for: ["command": "ls"]).contains("sandbox is OFF"))
+    }
+
+    func testWithTheSandboxOffACommandCanWriteOutsideTheWorkspace() async throws {
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ws = root.appendingPathComponent("ws")
+        let outside = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("meeple-nosandbox-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let r = await Workspace.run(command: "echo hi > '\(outside.path)'", workspace: ws, dataRoot: root, timeout: 10, sandboxed: false)
+        XCTAssertEqual(r.exitCode, 0, r.output)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+    }
+}
+
+@MainActor
+final class AlwaysAllowTests: XCTestCase {
+    func testOldSettingsDefaultToAsking() throws {
+        let s = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"model":"m"}"#.utf8))
+        XCTAssertTrue(s.alwaysAllow.isEmpty)
+        XCTAssertFalse(s.alwaysAllowAll)
+    }
+
+    private func makeVM(_ rounds: [[StreamEvent]]) throws -> (ChatViewModel, URL, Bot) {
+        let root = try makeTempRoot()
+        let storage = try MeepleStorage(root: root)
+        let bot = Bot(name: "Coder", job: "")
+        try storage.saveBot(bot)
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: ScriptedProvider(rounds: rounds), model: "m")
+        return (vm, root, bot)
+    }
+
+    func testAlwaysAllowedToolRunsWithoutACardToClick() async throws {
+        let c = call("write_file", #"{"path":"a.txt","text":"hi"}"#)
+        let (vm, root, bot) = try makeVM([[c]])
+        defer { try? FileManager.default.removeItem(at: root) }
+        vm.isAlwaysAllowed = { $0 == "write_file" }
+        vm.send(text: "go")
+        await vm.waitForReply()
+        XCTAssertTrue(vm.pendingApprovalIDs.isEmpty)
+        let card = vm.messages.first { $0.kind == .approval }
+        XCTAssertEqual(card?.approval?.status, .approved)
+        let file = MeepleStorage.filesFolderForTests(root: root, bot: bot.id).appendingPathComponent("a.txt")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "hi")
+    }
+
+    func testCardButtonRemembersTheToolAndOtherToolsStillAsk() async throws {
+        let c = call("write_file", #"{"path":"a.txt","text":"hi"}"#)
+        let (vm, root, _) = try makeVM([[c]])
+        defer { try? FileManager.default.removeItem(at: root) }
+        var remembered: [String] = []
+        vm.onAlwaysAllow = { remembered.append($0) }
+        vm.send(text: "go")
+        _ = await waitUntil { !vm.pendingApprovalIDs.isEmpty }
+        let id = try XCTUnwrap(vm.pendingApprovalIDs.first)
+        vm.approveAlways(id)
+        await vm.waitForReply()
+        XCTAssertEqual(remembered, ["write_file"])
+        XCTAssertFalse(vm.isAlwaysAllowed("run_command"))
+    }
+
+    func testSettingsStoreAndUndoAlwaysAllow() throws {
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore())
+        try app.setAlwaysAllow(tool: "run_command", true)
+        XCTAssertEqual(try MeepleStorage(root: root).loadSettings().alwaysAllow, ["run_command"])
+        try app.setAlwaysAllow(tool: "run_command", false)
+        XCTAssertTrue(app.settings.alwaysAllow.isEmpty)
+        try app.setAlwaysAllowAll(true)
+        XCTAssertTrue(try MeepleStorage(root: root).loadSettings().alwaysAllowAll)
+    }
+}
+extension MeepleStorage {
+    static func filesFolderForTests(root: URL, bot: UUID) -> URL {
+        root.appendingPathComponent("bots/\(bot.uuidString)/files", isDirectory: true)
+    }
+}

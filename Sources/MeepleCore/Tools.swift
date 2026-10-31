@@ -41,6 +41,8 @@ public struct ToolContext {
     public let memory: BotMemory
     /// The only folder file-writing tools may write into (inside the bot's own folder).
     public let filesFolder: URL
+    /// Meeple's whole data folder. Commands can't read it (it holds every bot's chats and the keys file).
+    public var dataRoot: URL?
     public var now: () -> Date = { Date() }
     public var timeZone: TimeZone = .current
     /// The app's message router (for `message_bot`).
@@ -86,7 +88,7 @@ public struct ToolRegistry {
     public init(_ tools: [any MeepleTool]) { self.tools = tools }
 
     public static func standard() -> ToolRegistry {
-        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), MessageBotTool(), SetThinkingTool(), PostToGroupTool()])
+        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), ListFilesTool(), ReadFileTool(), WriteFileTool(), RunCommandTool(), MessageBotTool(), SetThinkingTool(), PostToGroupTool()])
     }
 
     public static var none: ToolRegistry { ToolRegistry([]) }
@@ -173,7 +175,7 @@ public struct WriteNoteFileTool: MeepleTool {
     public init() {}
     public let definition = ToolDefinition(
         name: "write_note_file",
-        description: "Write a plain text file into this bot's own Meeple folder. Needs the user's approval.",
+        description: "Quickly save a short plain text note. For code, scripts or any other kind of file, use write_file instead. Needs the user's approval.",
         parameters: .objectSchema(["filename": "A short file name, letters and numbers only.",
                                    "text": "The text to write."], required: ["filename", "text"]),
         risk: .risky)
