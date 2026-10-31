@@ -98,6 +98,7 @@ struct ActivityLogView: View {
         case .tool: return "\(e.botName) · \(e.toolName ?? "tool")"
         case .approval: return "\(e.botName) · \(e.toolName ?? "tool") approval"
         case .message: return "\(e.botName) → \(e.toName ?? "?")"
+        case .routine: return "\(e.botName) · routine"
         }
     }
 
@@ -106,12 +107,13 @@ struct ActivityLogView: View {
         case .tool: return "wrench.and.screwdriver"
         case .approval: return "checkmark.shield"
         case .message: return "arrow.left.arrow.right"
+        case .routine: return "clock.arrow.circlepath"
         }
     }
 
     /// Lavender for the results worth a second look.
     private func highlight(_ e: ActivityEntry) -> Bool {
-        ["failed", "denied", "timed out", "blocked"].contains(e.result)
+        ["failed", "denied", "timed out", "blocked", "skipped"].contains(e.result)
     }
 }
 

@@ -61,7 +61,7 @@ public final class AppModel: ObservableObject {
     public let storage: MeepleStorage
     public let secrets: SecretStore
     private let makeProvider: (AppSettings, SecretStore) -> ChatProvider
-    private var chats: [UUID: ChatViewModel] = [:]
+    var chats: [UUID: ChatViewModel] = [:]
     private var memories: [UUID: BotMemory] = [:]
     /// Used for new chats; tests shorten these.
     public var approvalTimeout: Duration = .seconds(120)
@@ -75,6 +75,13 @@ public final class AppModel: ObservableObject {
     /// Tool runs, approval answers and bot-to-bot messages (activity.jsonl, capped).
     public let activityLog: ActivityLog
     nonisolated public static let botPausedReason = "You paused this bot."
+    /// Saved prompts bots run on a schedule (routines.json). See Routines+App.swift.
+    @Published public internal(set) var routines: [Routine] = []
+    /// Routines whose run is in progress right now.
+    @Published public internal(set) var runningRoutineIDs: Set<UUID> = []
+    var routineTimer: Task<Void, Never>?
+    /// The clock routines use (tests set it).
+    public var routineClock: () -> Date = { Date() }
 
     public init(storage: MeepleStorage, secrets: SecretStore,
                 makeProvider: ((AppSettings, SecretStore) -> ChatProvider)? = nil) {
@@ -104,6 +111,7 @@ public final class AppModel: ObservableObject {
             loopPauses[pause.botID] = pause
         }
         refreshAPIKeyState()
+        loadRoutinesSkippingMissed(now: Date())
         refreshActivity()
     }
 
@@ -415,6 +423,7 @@ public final class AppModel: ObservableObject {
         bots.remove(at: index)
         connectors.forgetBot(id)
         removeMember(id)
+        removeRoutines(forBot: id)
         for var other in bots where other.allowedTeammates.contains(id) {
             other.allowedTeammates.removeAll { $0 == id }
             try? save(other)

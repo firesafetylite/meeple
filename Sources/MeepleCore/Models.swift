@@ -297,6 +297,8 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public var reaction: String?
     /// The message this one replies to (user messages only).
     public var replyTo: ReplyQuote?
+    /// For a user turn a routine sent: the routine's name (shown as "Scheduled: <name>").
+    public var scheduledName: String?
 
     /// True for a message another bot sent through the router (never from the user).
     public var isFromBot: Bool { role == .user && team != nil && kind == .text }
@@ -304,7 +306,9 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     public init(id: UUID = UUID(), role: ChatRole, content: String, date: Date = Date(), isError: Bool = false,
                 kind: MessageKind = .text, toolCalls: [ToolCall]? = nil, toolCallID: String? = nil,
                 toolName: String? = nil, approval: ApprovalInfo? = nil, team: TeamInfo? = nil,
-                images: [ImageAttachment]? = nil, reaction: String? = nil, replyTo: ReplyQuote? = nil) {
+                images: [ImageAttachment]? = nil, reaction: String? = nil, replyTo: ReplyQuote? = nil,
+                scheduledName: String? = nil) {
+        self.scheduledName = scheduledName
         self.team = team
         self.images = images
         self.reaction = reaction
@@ -337,6 +341,7 @@ public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
         images = try c.decodeIfPresent([ImageAttachment].self, forKey: .images)
         reaction = try c.decodeIfPresent(String.self, forKey: .reaction)
         replyTo = try c.decodeIfPresent(ReplyQuote.self, forKey: .replyTo)
+        scheduledName = try c.decodeIfPresent(String.self, forKey: .scheduledName)
     }
 }
 

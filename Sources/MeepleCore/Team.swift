@@ -93,10 +93,13 @@ public struct TeamMessage: Codable, Identifiable, Equatable, Sendable {
 public struct TaskContext: Equatable, Sendable {
     public var taskID: UUID
     public var originBotID: UUID
+    /// Started by a routine. Carried to teammates, so nothing in the chain is auto-approved.
+    public var scheduled: Bool
 
-    public init(taskID: UUID, originBotID: UUID) {
+    public init(taskID: UUID, originBotID: UUID, scheduled: Bool = false) {
         self.taskID = taskID
         self.originBotID = originBotID
+        self.scheduled = scheduled
     }
 }
 

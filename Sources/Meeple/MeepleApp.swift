@@ -64,6 +64,7 @@ struct MeepleApp: App {
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                 SearchMenuItem()
                 ActivityLogMenuItem()
+                RoutinesMenuItem()
                 Button(teamPanelHidden ? "Show Team Activity" : "Hide Team Activity") { teamPanelHidden.toggle() }
                     .keyboardShortcut("t", modifiers: [.command, .option])
             }
@@ -71,6 +72,12 @@ struct MeepleApp: App {
 
         Window("Search", id: "search") {
             SearchView()
+                .environmentObject(model)
+        }
+        .defaultSize(width: 600, height: 520)
+
+        Window("Routines", id: "routines") {
+            RoutinesView()
                 .environmentObject(model)
         }
         .defaultSize(width: 600, height: 520)

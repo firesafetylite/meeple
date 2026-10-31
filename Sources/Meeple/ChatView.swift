@@ -348,6 +348,13 @@ struct MessageBubble: View {
             HStack {
                 Spacer(minLength: 50)
                 VStack(alignment: .trailing, spacing: 6) {
+                    if let routine = message.scheduledName {
+                        Label("Scheduled: \(routine)", systemImage: "clock.arrow.circlepath")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(MeepleTheme.muted)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Capsule().fill(MeepleTheme.pastel.opacity(0.22)))
+                    }
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
                     if !message.content.isEmpty || (message.images ?? []).isEmpty {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quote.botID == nil ? nil : quotedBot) }
@@ -388,11 +395,6 @@ struct MessageBubble: View {
                                              codeBackground: MeepleTheme.text.opacity(0.08))
                             }
                         }
-                    }
-                    if let calls = message.toolCalls?.filter({ $0.name != "message_bot" }), !calls.isEmpty {
-                        Label("Using " + calls.map(\.name).joined(separator: ", "), systemImage: "wrench.and.screwdriver")
-                            .font(.system(size: 12))
-                            .foregroundStyle(MeepleTheme.text.opacity(0.7))
                     }
                 }
                 .padding(.horizontal, 13)
@@ -593,8 +595,15 @@ struct ApprovalCard: View {
 
     private var pendingCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("\(chat.bot.name) wants to use \(friendlyTool)", systemImage: "lock")
-                .font(.system(size: 12.5, weight: .semibold))
+            HStack(spacing: 7) {
+                Image(systemName: "lock")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(MeepleTheme.pastel)
+                Text("\(chat.bot.name) wants to use \(friendlyTool)")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             Text(Self.preview(info))
                 .font(.system(size: 12, design: .monospaced))
                 .lineLimit(expanded ? 30 : 3)
@@ -625,9 +634,12 @@ struct ApprovalCard: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 520, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.bubble.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.pastel.opacity(0.55)))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(MeepleTheme.pastel.opacity(0.7)))
+        .padding(.top, 4)
     }
 }
 

@@ -38,6 +38,8 @@ final class BackgroundHost: NSObject, ObservableObject, UNUserNotificationCenter
         self.loginItem = LoginItemController(service: Self.isBundledApp ? LiveLoginItemService() : nil)
         super.init()
         Self.shared = self
+        // Routines tick in the background, window open or not.
+        model.startRoutineTimer()
         if Self.isBundledApp {
             let notifier = LiveNotifier()
             notifier.model = model

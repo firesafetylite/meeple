@@ -241,6 +241,28 @@ public final class ChatViewModel: ObservableObject {
         replyTask = Task { [weak self] in await self?.runReply() }
     }
 
+    /// A routine's turn: the prompt goes in as a user message labelled with the routine's name and
+    /// runs through the normal reply path. Nothing in this reply (or in teammates it messages) is
+    /// auto-approved, whatever the always-allow settings say. Returns false if the chat is busy or paused.
+    @discardableResult
+    public func sendScheduled(text: String, routineName: String) -> Bool {
+        guard !isStreaming, !isPaused else { return false }
+        lastError = nil
+        haltStatus = nil
+        let task = TaskContext(taskID: UUID(), originBotID: bot.id, scheduled: true)
+        currentTask = task
+        thinkingOverride = nil
+        currentMentions = []
+        messages.append(ChatMessage(role: .user, content: text, scheduledName: routineName))
+        persist()
+        isStreaming = true
+        replyTask = Task { [weak self] in await self?.runReply() }
+        return true
+    }
+
+    /// True while the current reply was started by a routine (or by a teammate's routine).
+    public var isScheduledRun: Bool { currentTask?.scheduled == true }
+
     /// Stops this chat's reply. A waiting approval card is closed and its tool does not run.
     public func stop() { halt(.stopped) }
 
@@ -495,7 +517,8 @@ public final class ChatViewModel: ObservableObject {
             return "Error: the arguments were not a valid JSON object."
         }
         var autoAllowed = false
-        if tool.definition.risk == .risky && isAlwaysAllowed(call.name) {
+        // Routine runs never auto-approve: the card always shows and times out unanswered.
+        if tool.definition.risk == .risky && !isScheduledRun && isAlwaysAllowed(call.name) {
             // The user turned approvals off for this tool. Keep a record card so it stays visible.
             messages.append(ChatMessage(role: .assistant, content: "", kind: .approval,
                                         approval: ApprovalInfo(toolName: call.name, summary: tool.summary(for: arguments),
