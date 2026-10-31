@@ -410,12 +410,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var commandSandbox: Bool
     /// Tools the user chose to always allow (no approval card), and a master switch for all of them.
     public var alwaysAllow: [String]
+    /// File tools may leave the workspace ("..", absolute paths). Off by default.
+    public var allowOutsideWorkspace: Bool
     public var alwaysAllowAll: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
                 limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
-                commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false) {
+                commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false) {
+        self.allowOutsideWorkspace = allowOutsideWorkspace
         self.alwaysAllow = alwaysAllow
         self.alwaysAllowAll = alwaysAllowAll
         self.commandSandbox = commandSandbox
@@ -440,6 +443,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         commandSandbox = try c.decodeIfPresent(Bool.self, forKey: .commandSandbox) ?? true
         alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow) ?? []
         alwaysAllowAll = try c.decodeIfPresent(Bool.self, forKey: .alwaysAllowAll) ?? false
+        allowOutsideWorkspace = try c.decodeIfPresent(Bool.self, forKey: .allowOutsideWorkspace) ?? false
     }
 }
 

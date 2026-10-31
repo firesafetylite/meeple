@@ -111,7 +111,10 @@ public struct RememberTool: MeepleTool {
         risk: .safe)
 
     public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
-        let note = try context.memory.add(try requiredString(arguments, "text"), source: .bot)
+        let text = try requiredString(arguments, "text")
+        let before = context.memory.notes.count
+        let note = try context.memory.add(text, source: .bot)
+        if context.memory.notes.count == before { return "Already in memory as [\(note.shortID)]; nothing new saved." }
         return "Saved to memory as [\(note.shortID)]."
     }
 }
@@ -145,7 +148,12 @@ public struct ForgetTool: MeepleTool {
 
     public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
         let key = try requiredString(arguments, "note")
-        guard let note = context.memory.note(matching: key) else { return "No memory note matches \"\(key)\"; nothing removed." }
+        guard let note = context.memory.note(matching: key) else {
+            let notes = context.memory.notes
+            let list = notes.prefix(10).map { "[\($0.shortID)] \($0.text.count > 60 ? String($0.text.prefix(60)) + "…" : $0.text)" }
+            throw ToolError.invalid("No memory note matches \"\(key)\", so nothing was removed. "
+                + (notes.isEmpty ? "Your memory is empty." : "Your notes: " + list.joined(separator: "; ") + "."))
+        }
         try context.memory.remove(id: note.id)
         return "Removed [\(note.shortID)] from memory."
     }

@@ -82,6 +82,7 @@ public final class AppModel: ObservableObject {
         let meter = UsageMeter(storage: storage, limits: loaded.limits)
         self.settings = loaded
         Workspace.sandboxEnabled = loaded.commandSandbox
+        Workspace.allowOutside = loaded.allowOutsideWorkspace
         self.usage = meter
         self.router = TeamRouter(storage: storage, limits: loaded.limits, usage: meter)
         self.connectors = ConnectorManager(root: storage.root, secrets: secrets)
@@ -504,6 +505,15 @@ public final class AppModel: ObservableObject {
             vm.thinkingLevel = next.thinkingLevel
             vm.provider = makeProvider(next, secrets)
         }
+    }
+
+    /// Lets file tools use paths outside the bot's workspace.
+    public func setAllowOutsideWorkspace(_ on: Bool) throws {
+        var next = settings
+        next.allowOutsideWorkspace = on
+        try storage.saveSettings(next)
+        settings = next
+        Workspace.allowOutside = on
     }
 
     /// Always allow (or ask again for) one tool.

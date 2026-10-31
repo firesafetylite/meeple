@@ -100,6 +100,18 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(model.settings.commandSandbox ? Color.secondary : Color.red)
             }
+            Section("File access") {
+                Toggle("Let bots use files outside their workspace", isOn: Binding(
+                    get: { model.settings.allowOutsideWorkspace },
+                    set: { on in
+                        do { try model.setAllowOutsideWorkspace(on); status = on ? "Bots can now use paths outside their workspace." : "Bots are limited to their workspace." }
+                        catch { status = error.localizedDescription }
+                    }))
+                Text(model.settings.allowOutsideWorkspace
+                     ? "File tools accept paths like ../notes.txt, ~/Documents/x.py or /tmp/x. Writing still needs approval unless you always allow it. Meeple's own data, your SSH keys and other secret folders stay off limits."
+                     : "File tools only work inside each bot's own workspace folder. Paths with .. or starting with / or ~ are refused.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Approvals") {
                 Toggle("Always allow everything (never ask)", isOn: Binding(
                     get: { model.settings.alwaysAllowAll },

@@ -764,5 +764,5 @@ struct BotMessageRow: View {
 
 /// One content width for messages and the message box, so they line up at any window size.
 enum ChatLayout {
-    static let columnWidth: CGFloat = 680
+    static let columnWidth: CGFloat = 1100
 }

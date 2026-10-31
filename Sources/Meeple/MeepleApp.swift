@@ -37,7 +37,7 @@ struct MeepleApp: App {
             ContentView()
                 .environmentObject(model)
                 .environmentObject(ui)
-                .frame(minWidth: 720, minHeight: 460)
+                .frame(minWidth: 520, minHeight: 360)
                 .onAppear { host.mainWindow(visible: true) }
                 .onDisappear { host.mainWindow(visible: false) }
         }

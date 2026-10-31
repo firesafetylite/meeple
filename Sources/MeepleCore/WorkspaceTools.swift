@@ -10,6 +10,8 @@ import Foundation
 public enum Workspace {
     /// Whether commands run inside the sandbox. Set from the app setting; on unless the user turns it off.
     @MainActor public static var sandboxEnabled = true
+    /// Whether file tools may use paths outside the workspace ("..", absolute paths, ~). Off unless the user turns it on.
+    @MainActor public static var allowOutside = false
     public static let maxFileBytes = 200_000
     public static let maxReadBytes = 100_000
     public static let maxOutputCharacters = 12_000
@@ -17,9 +19,25 @@ public enum Workspace {
     public static let maxTimeout = 600
 
     /// A relative path inside the workspace. Rejects absolute paths, `..`, `~`, and links that lead outside.
-    public static func resolve(_ raw: String, in folder: URL) throws -> URL {
+    public static func resolve(_ raw: String, in folder: URL, allowOutside: Bool = false, dataRoot: URL? = nil) throws -> URL {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed == "." { return folder.standardizedFileURL }
+        if allowOutside {
+            // Any path, but never Meeple's own data (other bots' chats, keys) or common secret folders.
+            guard !trimmed.contains("\0") else { throw ToolError.invalid("Bad path.") }
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            let url = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded)
+                                              : URL(fileURLWithPath: expanded, relativeTo: folder).absoluteURL
+            let real = realPath(url.standardizedFileURL)
+            let own = realPath(folder)
+            let inOwn = real == own || real.hasPrefix(own + "/")
+            if !inOwn, let blocked = protectedFolders(dataRoot: dataRoot, home: URL(fileURLWithPath: NSHomeDirectory()))
+                .first(where: { real == $0 || real.hasPrefix($0 + "/") }) {
+                _ = blocked
+                throw ToolError.invalid("That location is protected (Meeple's data or a secrets folder), so bots can't use it.")
+            }
+            return url.standardizedFileURL
+        }
         guard !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~"), !trimmed.contains("\0") else {
             throw ToolError.invalid("Use a path inside the workspace, like \"src/main.py\".")
         }
@@ -57,15 +75,21 @@ public enum Workspace {
         "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
+    /// Folders no bot should read, even when it may leave its workspace.
+    static func protectedFolders(dataRoot: URL?, home: URL) -> [String] {
+        var secret = ["\(home.path)/.ssh", "\(home.path)/.aws", "\(home.path)/.gnupg", "\(home.path)/.config/gh",
+                      "\(home.path)/.netrc", "\(home.path)/Library/Keychains", "\(home.path)/Library/Cookies",
+                      "\(home.path)/Library/Safari", "\(home.path)/Library/Mail", "\(home.path)/Library/Messages"]
+        if let dataRoot { secret.append(realPath(dataRoot)) }
+        return secret
+    }
+
     /// The sandbox profile for one command.
     public static func sandboxProfile(workspace: URL, dataRoot: URL?, home: URL) -> String {
         let ws = realPath(workspace)
         var p = "(version 1)\n(allow default)\n(deny file-write*)\n"
         p += "(allow file-write* (subpath \(quoted(ws))) (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (literal \"/dev/null\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/tty\"))\n"
-        var secret = ["\(home.path)/.ssh", "\(home.path)/.aws", "\(home.path)/.gnupg", "\(home.path)/.config/gh",
-                      "\(home.path)/.netrc", "\(home.path)/Library/Keychains", "\(home.path)/Library/Cookies",
-                      "\(home.path)/Library/Safari", "\(home.path)/Library/Mail", "\(home.path)/Library/Messages"]
-        if let dataRoot { secret.append(realPath(dataRoot)) }
+        let secret = protectedFolders(dataRoot: dataRoot, home: home)
         for s in secret { p += "(deny file-read* (subpath \(quoted(s))))\n" }
         p += "(allow file-read* (subpath \(quoted(ws))))\n"
         return p
@@ -146,10 +170,16 @@ public struct ListFilesTool: MeepleTool {
         risk: .safe)
 
     public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
-        let dir = try Workspace.resolve(arguments["path"]?.stringValue ?? "", in: context.filesFolder)
+        let raw = arguments["path"]?.stringValue ?? ""
+        let dir = try Workspace.resolve(raw, in: context.filesFolder, allowOutside: Workspace.allowOutside, dataRoot: context.dataRoot)
         let fm = FileManager.default
+        var isFolder: ObjCBool = false
+        let exists = fm.fileExists(atPath: dir.path, isDirectory: &isFolder)
+        let atTop = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || raw == "."
+        if exists && !isFolder.boolValue { throw ToolError.invalid("\"\(raw)\" is a file, not a folder. Use read_file to read it.") }
+        if !exists && !atTop { throw ToolError.invalid("There is no folder \"\(raw)\" in your workspace. Use list_files with no path to see the top level.") }
         guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else {
-            return "Nothing there yet. Your workspace is empty until you write a file."
+            return "(empty) Your workspace has no files yet."
         }
         let shown = names.filter { !$0.hasPrefix(".home") }.sorted().prefix(200).map { name -> String in
             var isDir: ObjCBool = false
@@ -169,7 +199,7 @@ public struct ReadFileTool: MeepleTool {
         risk: .safe)
 
     public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
-        let file = try Workspace.resolve(try requiredString(arguments, "path"), in: context.filesFolder)
+        let file = try Workspace.resolve(try requiredString(arguments, "path"), in: context.filesFolder, allowOutside: Workspace.allowOutside, dataRoot: context.dataRoot)
         guard let data = FileManager.default.contents(atPath: file.path) else {
             throw ToolError.invalid("No such file. Use list_files to see what is there.")
         }
@@ -184,7 +214,7 @@ public struct WriteFileTool: MeepleTool {
     public init() {}
     public let definition = ToolDefinition(
         name: "write_file",
-        description: "Create or overwrite a file in your workspace. Any file type and sub-folders are fine (code, scripts, configs, notes). Needs the user's approval.",
+        description: "Create or overwrite a file in your workspace (or elsewhere, if the user allowed it). Any file type and sub-folders are fine (code, scripts, configs, notes). Needs the user's approval.",
         parameters: .objectSchema(["path": "File path relative to the workspace, like \"app/main.py\". Folders are created for you.",
                                    "text": "The full file contents."], required: ["path", "text"]),
         risk: .risky)
@@ -202,7 +232,7 @@ public struct WriteFileTool: MeepleTool {
             throw ToolError.invalid("File is too large (max \(Workspace.maxFileBytes / 1000) KB). Split it into smaller files.")
         }
         let raw = try requiredString(arguments, "path")
-        let file = try Workspace.resolve(raw, in: context.filesFolder)
+        let file = try Workspace.resolve(raw, in: context.filesFolder, allowOutside: Workspace.allowOutside, dataRoot: context.dataRoot)
         guard file.standardizedFileURL.path != context.filesFolder.resolvingSymlinksInPath().standardizedFileURL.path else {
             throw ToolError.invalid("Give a file name, not a folder.")
         }

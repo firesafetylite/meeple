@@ -243,3 +243,77 @@ final class ToolStepTests: XCTestCase {
         XCTAssertFalse(ToolStep.isStepMessage(result("1", "message_bot", "x")))
     }
 }
+
+@MainActor
+final class LoudFailureTests: XCTestCase {
+    func testBadPathsAndMissingNotesReportErrors() async throws {
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = try MeepleStorage(root: root)
+        let bot = Bot(name: "B", job: "")
+        try storage.saveBot(bot)
+        let ctx = ToolContext(botID: bot.id, memory: BotMemory(botID: bot.id, storage: storage), filesFolder: storage.filesFolder(bot.id))
+        // Empty top level is fine; a wrong folder is an error.
+        let top = try await ListFilesTool().run([:], context: ctx)
+        XCTAssertTrue(top.hasPrefix("(empty)"))
+        do { _ = try await ListFilesTool().run(["path": "nope/deeper"], context: ctx); XCTFail("expected error") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("no folder")) }
+        _ = try await WriteFileTool().run(["path": "a.txt", "text": "x"], context: ctx)
+        do { _ = try await ListFilesTool().run(["path": "a.txt"], context: ctx); XCTFail("expected error") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("is a file")) }
+        // forget with no match is an error that lists the notes.
+        _ = try await RememberTool().run(["text": "Likes tea"], context: ctx)
+        let again = try await RememberTool().run(["text": "likes tea"], context: ctx)
+        XCTAssertTrue(again.hasPrefix("Already in memory"))
+        do { _ = try await ForgetTool().run(["note": "zzzz"], context: ctx); XCTFail("expected error") }
+        catch {
+            XCTAssertTrue(error.localizedDescription.contains("nothing was removed"))
+            XCTAssertTrue(error.localizedDescription.contains("Likes tea"))
+        }
+    }
+}
+
+@MainActor
+final class OutsideWorkspaceTests: XCTestCase {
+    func testPathTraversalIsOffByDefaultAndOptInKeepsSecretsProtected() async throws {
+        let root = try makeTempRoot()
+        let elsewhere = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: elsewhere); Workspace.allowOutside = false }
+        let storage = try MeepleStorage(root: root)
+        let bot = Bot(name: "B", job: "")
+        try storage.saveBot(bot)
+        try Data("sk-secret".utf8).write(to: root.appendingPathComponent("secrets.json"))
+        try Data("hello".utf8).write(to: elsewhere.appendingPathComponent("note.txt"))
+        var ctx = ToolContext(botID: bot.id, memory: BotMemory(botID: bot.id, storage: storage), filesFolder: storage.filesFolder(bot.id))
+        ctx.dataRoot = storage.root
+        let target = elsewhere.appendingPathComponent("note.txt").path
+
+        Workspace.allowOutside = false
+        do { _ = try await ReadFileTool().run(["path": .string(target)], context: ctx); XCTFail("allowed") } catch {}
+        do { _ = try await ReadFileTool().run(["path": "../../../secrets.json"], context: ctx); XCTFail("allowed") } catch {}
+
+        Workspace.allowOutside = true
+        let text = try await ReadFileTool().run(["path": .string(target)], context: ctx)
+        XCTAssertEqual(text, "hello")
+        _ = try await WriteFileTool().run(["path": .string(elsewhere.appendingPathComponent("made.txt").path), "text": "x"], context: ctx)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: elsewhere.appendingPathComponent("made.txt").path))
+        // Even then: Meeple's data folder stays protected.
+        for p in ["../../../secrets.json", root.appendingPathComponent("secrets.json").path] {
+            do { _ = try await ReadFileTool().run(["path": .string(p)], context: ctx); XCTFail("read secrets via \(p)") } catch {}
+        }
+        // The bot's own workspace still works, with plain relative paths.
+        _ = try await WriteFileTool().run(["path": "own.txt", "text": "y"], context: ctx)
+        let own = try await ReadFileTool().run(["path": "own.txt"], context: ctx)
+        XCTAssertEqual(own, "y")
+    }
+
+    func testSettingStoredAndOldFilesDefaultOff() throws {
+        XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: Data(#"{"model":"m"}"#.utf8)).allowOutsideWorkspace)
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root); Workspace.allowOutside = false }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore())
+        try app.setAllowOutsideWorkspace(true)
+        XCTAssertTrue(Workspace.allowOutside)
+        XCTAssertTrue(try MeepleStorage(root: root).loadSettings().allowOutsideWorkspace)
+    }
+}
