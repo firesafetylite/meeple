@@ -202,7 +202,7 @@ struct ChatView: View {
                                 } else if message.role == .tool {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
-                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder, quotedBot: chat.bot,
+                                    MessageBubble(message: message, imagesFolder: chat.imagesFolder, quotedBot: chat.bot, mentionNames: model.bots.map(\.name),
                                                   onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
                                                   onReply: message.isError ? nil : { chat.startReply(to: message) })
                                 }
@@ -287,6 +287,7 @@ struct MessageBubble: View {
     let message: ChatMessage
     var imagesFolder: URL?
     var quotedBot: Bot?
+    var mentionNames: [String] = []
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
 
@@ -299,7 +300,7 @@ struct MessageBubble: View {
                     if !message.content.isEmpty || (message.images ?? []).isEmpty {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quote.botID == nil ? nil : quotedBot) }
                         MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
-                                     codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                                     codeBackground: MeepleTheme.onAccent.opacity(0.12), mentions: mentionNames)
                         .padding(.horizontal, 13)
                         .padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))

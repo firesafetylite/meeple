@@ -283,3 +283,64 @@ final class ReplyAndReactionTests: XCTestCase {
         XCTAssertNil(m.replyTo)
     }
 }
+
+@MainActor
+final class PostToGroupTests: XCTestCase {
+    var root: URL!
+    override func setUp() async throws { root = try makeTempRoot() }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    private func makeApp() throws -> (AppModel, Bot, Bot, Bot, GroupChat) {
+        let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        let a = try app.createBot(name: "Ann", job: "")
+        let b = try app.createBot(name: "Ben", job: "")
+        let outsider = try app.createBot(name: "Zed", job: "")
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id])
+        return (app, a, b, outsider, g)
+    }
+
+    func testToolOnlyOfferedToBotsInAGroup() throws {
+        let (app, a, _, outsider, _) = try makeApp()
+        XCTAssertTrue(app.chat(for: a.id)!.offeredTools.contains { $0.name == "post_to_group" })
+        XCTAssertTrue(app.chat(for: a.id)!.offeredTools.first { $0.name == "post_to_group" }!.description.contains("Crew"))
+        XCTAssertFalse(app.chat(for: outsider.id)!.offeredTools.contains { $0.name == "post_to_group" })
+    }
+
+    func testPlainPostAppearsAsTheBotAndNobodyAnswers() async throws {
+        let (app, a, _, _, g) = try makeApp()
+        let result = app.teamPost(from: a.id, toGroup: "crew", text: "Build is green.")
+        XCTAssertTrue(result.hasPrefix("Posted"), result)
+        let vm = app.groupChat(for: g.id)!
+        await vm.waitUntilIdle()
+        XCTAssertEqual(vm.messages.map(\.text), ["Build is green."])
+        XCTAssertEqual(vm.messages.first?.senderBotID, a.id)
+        XCTAssertEqual(app.storage.loadGroupMessages(g.id).count, 1)
+    }
+
+    func testMentionedMemberAnswersInTheGroup() async throws {
+        let (app, a, b, _, g) = try makeApp()
+        let result = app.teamPost(from: a.id, toGroup: "Crew", text: "@Ben can you check this?")
+        XCTAssertTrue(result.contains("Ben"), result)
+        let vm = app.groupChat(for: g.id)!
+        await vm.waitUntilIdle()
+        XCTAssertTrue(vm.messages.contains { $0.senderBotID == b.id && $0.text == "Hi from Ben" })
+    }
+
+    func testNonMembersAndUnknownGroupsAreRefused() throws {
+        let (app, a, _, outsider, g) = try makeApp()
+        XCTAssertTrue(app.teamPost(from: outsider.id, toGroup: "Crew", text: "hi").hasPrefix("Not posted"))
+        let unknown = app.teamPost(from: a.id, toGroup: "Nope", text: "hi")
+        XCTAssertTrue(unknown.hasPrefix("Not posted") && unknown.contains("Crew"), unknown)
+        XCTAssertTrue(app.groupChat(for: g.id)!.messages.isEmpty)
+    }
+
+    func testPostsPerHourAreLimited() throws {
+        let (app, a, _, _, g) = try makeApp()
+        for i in 0..<GroupChatViewModel.postsPerHour {
+            XCTAssertTrue(app.teamPost(from: a.id, toGroup: "Crew", text: "post \(i)").hasPrefix("Posted"))
+        }
+        XCTAssertTrue(app.teamPost(from: a.id, toGroup: "Crew", text: "one too many").hasPrefix("Not posted"))
+        XCTAssertEqual(app.groupChat(for: g.id)!.messages.count, GroupChatViewModel.postsPerHour)
+    }
+}

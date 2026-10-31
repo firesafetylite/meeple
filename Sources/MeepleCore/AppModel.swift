@@ -37,6 +37,7 @@ public final class AppModel: ObservableObject {
     /// When set, the group chat shows instead of a bot's chat.
     @Published public private(set) var selectedGroupID: UUID?
     private var groupChats: [UUID: GroupChatViewModel] = [:]
+    var groupPostTimes: [UUID: [Date]] = [:]
     @Published public private(set) var settings: AppSettings
     @Published public private(set) var hasAPIKey = false
     @Published public var errorMessage: String?
@@ -532,6 +533,32 @@ extension AppModel: TeamHost {
     }
 }
 
+
+extension AppModel {
+    public func teamGroupNames(for botID: UUID) -> [String] {
+        groups.filter { $0.memberIDs.contains(botID) }.map(\.name)
+    }
+
+    public func teamPost(from botID: UUID, toGroup name: String, text: String) -> String {
+        guard let bot = bot(botID) else { return "Not posted: unknown bot." }
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let mine = groups.filter { $0.memberIDs.contains(botID) }
+        let matches = mine.filter { $0.name.lowercased() == wanted }
+        guard let group = matches.first ?? mine.first(where: { $0.name.lowercased().contains(wanted) && !wanted.isEmpty }) else {
+            let names = mine.map(\.name)
+            return "Not posted: you are not in a group chat called \"\(name)\"." + (names.isEmpty ? "" : " Your group chats: \(names.joined(separator: ", ")).")
+        }
+        let cutoff = Date().addingTimeInterval(-3600)
+        let recent = groupPostTimes[botID, default: []].filter { $0 > cutoff }
+        guard recent.count < GroupChatViewModel.postsPerHour else {
+            return "Not posted: you have already posted \(GroupChatViewModel.postsPerHour) times in the last hour. Wait before posting again."
+        }
+        guard let vm = groupChat(for: group.id) else { return "Not posted: that group chat isn't available." }
+        let result = vm.postFromBot(bot, text: text)
+        if result.hasPrefix("Posted") { groupPostTimes[botID] = recent + [Date()] }
+        return result
+    }
+}
 
 extension AppModel: GroupHost {
     public var groupBots: [Bot] { bots }

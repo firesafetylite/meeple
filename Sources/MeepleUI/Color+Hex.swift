@@ -38,7 +38,15 @@ public struct BotAvatar: View {
     public static func fill(for hex: String) -> (Color, Color) {
         let tint = BotPalette.tint(for: hex)
         if tint == BotPalette.offWhite { return (MeepleTheme.accent, MeepleTheme.onAccent) }
-        return (Color(hex: tint), BotPalette.isDark(tint) ? MeepleTheme.lightFace : MeepleTheme.face)
+        return (Color(hex: tint), BotPalette.isDark(hex) ? MeepleTheme.lightFace : MeepleTheme.face)
+    }
+
+    /// A bot's chat bubble and the text color that reads on it: white on dark colors, near-black on light ones.
+    /// Off white stays the neutral bubble so it never looks like your own.
+    public static func bubble(for hex: String) -> (fill: Color, ink: Color) {
+        let tint = BotPalette.tint(for: hex)
+        if tint == BotPalette.offWhite { return (MeepleTheme.bubble, MeepleTheme.text) }
+        return (Color(hex: tint), BotPalette.isDark(hex) ? Color.white : MeepleTheme.face)
     }
 
     /// How long falling asleep or waking up takes.

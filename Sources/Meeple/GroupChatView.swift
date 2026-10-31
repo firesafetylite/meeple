@@ -81,7 +81,9 @@ struct GroupChatView: View {
                         let prev = index > 0 ? chat.messages[index - 1] : nil
                         let sameSender = prev?.senderBotID == message.senderBotID && prev?.isError == message.isError
                         GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender, imagesFolder: chat.imagesFolder,
+                                        isTyping: message.senderBotID.map { chat.typing.contains($0) } ?? false,
                                         quotedBot: bot(message.replyTo?.botID),
+                                        mentionNames: model.bots.map(\.name),
                                         onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
                                         onReply: message.isError ? nil : { chat.startReply(to: message) })
                             .padding(.top, index == 0 ? 0 : (sameSender ? 3 : 12))
@@ -170,7 +172,9 @@ struct GroupMessageRow: View {
     let bot: Bot?
     let showSender: Bool
     var imagesFolder: URL?
+    var isTyping = false
     var quotedBot: Bot?
+    var mentionNames: [String] = []
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
 
@@ -182,7 +186,7 @@ struct GroupMessageRow: View {
                     if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
                     if !message.text.isEmpty {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quotedBot) }
-                        MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12))
+                        MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12), mentions: mentionNames)
                         .padding(.horizontal, 13).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 16).fill(MeepleTheme.accent))
                     }
@@ -199,7 +203,7 @@ struct GroupMessageRow: View {
         } else {
             HStack(alignment: .top, spacing: 8) {
                 if showSender, let bot {
-                    BotAvatar(bot: bot, size: 24, awake: nil)
+                    BotAvatar(bot: bot, size: 24, awake: isTyping ? true : nil)
                 } else {
                     Color.clear.frame(width: 24, height: 24)
                 }
@@ -210,17 +214,17 @@ struct GroupMessageRow: View {
                             .foregroundStyle(MeepleTheme.muted)
                             .padding(.leading, 4)
                     }
-                    let colors = bot.map { BotAvatar.fill(for: $0.colorHex) }
-                    let ink = message.isError ? MeepleTheme.danger : (colors?.1 ?? MeepleTheme.text)
+                    let colors = bot.map { BotAvatar.bubble(for: $0.colorHex) }
+                    let ink = message.isError ? MeepleTheme.danger : (colors?.ink ?? MeepleTheme.text)
                     Group {
                         if message.isError {
                             Text(message.text).font(.system(size: 14)).foregroundStyle(MeepleTheme.danger)
                         } else {
-                            MarkdownText(message.text, color: ink, codeBackground: ink.opacity(0.10))
+                            MarkdownText(message.text, color: ink, codeBackground: ink.opacity(0.10), mentions: mentionNames)
                         }
                     }
                     .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(message.isError ? MeepleTheme.bubble : (colors?.0 ?? MeepleTheme.bubble)))
+                    .background(RoundedRectangle(cornerRadius: 16).fill(message.isError ? MeepleTheme.bubble : (colors?.fill ?? MeepleTheme.bubble)))
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
                 .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply)

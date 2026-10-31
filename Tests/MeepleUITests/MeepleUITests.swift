@@ -53,3 +53,22 @@ final class MeepleUITests: XCTestCase {
             .write(to: dir.appendingPathComponent("default-icon.png"))
     }
 }
+
+@MainActor
+final class MentionHighlightTests: XCTestCase {
+    func testOnlyRealMentionsAreEmphasized() {
+        let out = MarkdownText.inline("hey @Team Leader and @Teamster, mail a@team.com", mentions: ["Team Leader", "Team"], highlight: .red)
+        var emphasized: [String] = []
+        for run in out.runs where run.inlinePresentationIntent == .stronglyEmphasized {
+            emphasized.append(String(out[run.range].characters))
+        }
+        XCTAssertEqual(emphasized, ["@Team Leader"])
+    }
+
+    func testBubbleInkIsReadable() {
+        // Off white stays the neutral bubble; dark custom colors get white text.
+        let dark = BotAvatar.bubble(for: "custom:#333333")
+        XCTAssertEqual(dark.ink, Color.white)
+        XCTAssertNotEqual(BotAvatar.bubble(for: "#F5A09A").ink, Color.white)
+    }
+}

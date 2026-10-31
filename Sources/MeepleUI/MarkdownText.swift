@@ -6,8 +6,11 @@ public struct MarkdownText: View {
     var size: CGFloat
     var color: Color
     var codeBackground: Color
+    var mentions: [String]
 
-    public init(_ source: String, size: CGFloat = 14, color: Color = MeepleTheme.text, codeBackground: Color = Color.black.opacity(0.18)) {
+    public init(_ source: String, size: CGFloat = 14, color: Color = MeepleTheme.text, codeBackground: Color = Color.black.opacity(0.18),
+                mentions: [String] = []) {
+        self.mentions = mentions
         self.source = source
         self.size = size
         self.color = color
@@ -57,9 +60,28 @@ public struct MarkdownText: View {
         return blocks
     }
 
-    static func inline(_ s: String) -> AttributedString {
+    static func inline(_ s: String, mentions: [String] = [], highlight: Color = .clear) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
+        var out = (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
+        // Longest names first so "Team Leader" wins over "Team".
+        for name in Set(mentions).sorted(by: { $0.count > $1.count }) where !name.isEmpty {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: "@" + name, options: .caseInsensitive) {
+                let end = r.upperBound
+                let after = end == out.endIndex || !(out.characters[end].isLetter || out.characters[end].isNumber)
+                let before = r.lowerBound == out.startIndex || { () -> Bool in
+                    let c = out.characters[out.characters.index(before: r.lowerBound)]
+                    return !(c.isLetter || c.isNumber)
+                }()
+                let boundaryOK = after && before
+                if boundaryOK {
+                    out[r].inlinePresentationIntent = .stronglyEmphasized
+                    out[r].backgroundColor = highlight
+                }
+                from = end
+            }
+        }
+        return out
     }
 
     public var body: some View {
@@ -67,19 +89,19 @@ public struct MarkdownText: View {
             ForEach(Array(Self.parse(source).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .paragraph(let t):
-                    Text(Self.inline(t)).font(.system(size: size)).lineSpacing(2)
+                    Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size)).lineSpacing(2)
                 case .heading(let level, let t):
-                    Text(Self.inline(t)).font(.system(size: size + CGFloat(max(0, 4 - level)) * 1.5, weight: .semibold))
+                    Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size + CGFloat(max(0, 4 - level)) * 1.5, weight: .semibold))
                 case .bullet(let t, let marker):
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(marker).font(.system(size: size))
-                        Text(Self.inline(t)).font(.system(size: size)).lineSpacing(2)
+                        Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size)).lineSpacing(2)
                     }
                     .padding(.leading, 4)
                 case .quote(let t):
                     HStack(spacing: 8) {
                         Rectangle().fill(color.opacity(0.35)).frame(width: 2)
-                        Text(Self.inline(t)).font(.system(size: size)).opacity(0.8)
+                        Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size)).opacity(0.8)
                     }
                 case .code(let t):
                     ScrollView(.horizontal, showsIndicators: false) {

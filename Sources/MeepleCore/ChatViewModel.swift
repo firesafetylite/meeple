@@ -99,8 +99,15 @@ public final class ChatViewModel: ObservableObject {
     public var offeredTools: [ToolDefinition] {
         let canMessage = router != nil && (!bot.allowedTeammates.isEmpty || !currentMentions.isEmpty)
         let needsThinkingTool = !ThinkingLevel.supportsReasoning(model: model)
-        let builtIn = tools.definitions.filter {
+        let groupNames = router?.groupNames(for: bot.id) ?? []
+        let builtIn: [ToolDefinition] = tools.definitions.filter {
             ($0.name != MessageBotTool.name || canMessage) && ($0.name != SetThinkingTool.name || needsThinkingTool)
+                && ($0.name != PostToGroupTool.name || !groupNames.isEmpty)
+        }.map { def in
+            guard def.name == PostToGroupTool.name else { return def }
+            var d = def
+            d.description += " Your group chats: " + groupNames.joined(separator: ", ") + "."
+            return d
         }
         let names = Set(builtIn.map(\.name))
         return builtIn + (connectorTools?() ?? []).map(\.definition).filter { !names.contains($0.name) }

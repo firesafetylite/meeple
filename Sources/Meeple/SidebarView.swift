@@ -55,7 +55,7 @@ struct SidebarView: View {
                             .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
                     }
                     ForEach(model.groups) { group in
-                        GroupRow(group: group, bots: model.bots,
+                        GroupRow(group: group, bots: model.bots, chat: model.groupChat(for: group.id),
                                  selected: ui.teamFeed == nil && model.selectedGroupID == group.id) {
                             ui.teamFeed = nil
                             model.selectGroup(group.id)
@@ -184,6 +184,8 @@ struct FooterRow: View {
 /// Members' faces packed into a 36pt square: two on a diagonal, three in a triangle, four in a grid.
 struct GroupAvatarCluster: View {
     let members: [Bot]
+    /// Bots writing a reply right now show awake.
+    var typing: [UUID] = []
 
     var body: some View {
         let shown = Array(members.prefix(4))
@@ -204,7 +206,7 @@ struct GroupAvatarCluster: View {
                         Text("+\(extra + 1)").font(.system(size: 8, weight: .bold)).foregroundStyle(MeepleTheme.text)
                             .frame(width: size, height: size).background(Circle().fill(MeepleTheme.selection))
                     } else {
-                        BotAvatar(bot: bot, size: size, awake: nil)
+                        BotAvatar(bot: bot, size: size, awake: typing.contains(bot.id) ? true : nil)
                     }
                 }
                 .offset(x: spots[i].x, y: spots[i].y)
@@ -214,16 +216,26 @@ struct GroupAvatarCluster: View {
     }
 }
 
+/// The group's avatars, awake while their bots reply.
+struct LiveGroupCluster: View {
+    let members: [Bot]
+    @ObservedObject var chat: GroupChatViewModel
+
+    var body: some View { GroupAvatarCluster(members: members, typing: chat.typing) }
+}
+
 struct GroupRow: View {
     let group: GroupChat
     let bots: [Bot]
+    var chat: GroupChatViewModel?
     let selected: Bool
     let select: () -> Void
 
     var body: some View {
         Button(action: select) {
             HStack(spacing: 9) {
-                GroupAvatarCluster(members: group.memberIDs.compactMap { id in bots.first { $0.id == id } })
+                let members = group.memberIDs.compactMap { id in bots.first { $0.id == id } }
+                if let chat { LiveGroupCluster(members: members, chat: chat) } else { GroupAvatarCluster(members: members) }
                 Text(group.name)
                     .font(.system(size: 14, weight: .medium))
                     .lineLimit(1)

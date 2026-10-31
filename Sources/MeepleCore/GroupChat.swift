@@ -237,6 +237,28 @@ public final class GroupChatViewModel: ObservableObject {
         Mentions.mentioned(in: text, among: members, excluding: excluding)
     }
 
+    // MARK: Posts from a bot's own chat
+
+    /// Most posts one bot may make into group chats per hour, so a loop can't flood them.
+    nonisolated public static let postsPerHour = 10
+
+    /// A member bot posts `rawText` here on its own (from the `post_to_group` tool). Only the members it names with
+    /// @ answer, so a plain post never sets off the whole group. Returns what the bot is told.
+    public func postFromBot(_ bot: Bot, text rawText: String) -> String {
+        guard group.memberIDs.contains(bot.id) else { return "Not posted: you are not a member of \"\(group.name)\"." }
+        let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxMessageLength))
+        guard !text.isEmpty else { return "Not posted: the message was empty." }
+        if let reason = blockReason() { return "Not posted: \(reason)" }
+        let message = GroupMessage(senderBotID: bot.id, senderName: bot.name, text: text)
+        messages.append(message)
+        persist(message)
+        let named = Self.mentioned(in: text, among: members, excluding: bot.id)
+        guard !named.isEmpty else { return "Posted in \"\(group.name)\"." }
+        if isRunning { return "Posted in \"\(group.name)\". The group is busy right now, so \(named.map(\.name).joined(separator: ", ")) may not answer." }
+        runTask = Task { [weak self] in await self?.run(queue: named) }
+        return "Posted in \"\(group.name)\" and asked \(named.map(\.name).joined(separator: ", ")) to answer there. Their replies stay in the group; you won't see them here."
+    }
+
     // MARK: The conversation loop
 
     private func run(queue initial: [Bot]) async {

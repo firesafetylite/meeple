@@ -86,7 +86,7 @@ public struct ToolRegistry {
     public init(_ tools: [any MeepleTool]) { self.tools = tools }
 
     public static func standard() -> ToolRegistry {
-        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), MessageBotTool(), SetThinkingTool()])
+        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), MessageBotTool(), SetThinkingTool(), PostToGroupTool()])
     }
 
     public static var none: ToolRegistry { ToolRegistry([]) }

@@ -8,6 +8,15 @@ public protocol TeamHost: AnyObject {
     func teamChat(for id: UUID) -> ChatViewModel?
     /// Pauses these bots until the user resumes them (loop check).
     func teamPause(_ ids: [UUID], reason: String)
+    /// Names of the group chats this bot is in.
+    func teamGroupNames(for botID: UUID) -> [String]
+    /// A bot's own post into one of its group chats; returns what to tell the bot.
+    func teamPost(from botID: UUID, toGroup name: String, text: String) -> String
+}
+
+extension TeamHost {
+    public func teamGroupNames(for botID: UUID) -> [String] { [] }
+    public func teamPost(from botID: UUID, toGroup name: String, text: String) -> String { "Group chats aren't available here." }
 }
 
 /// The one place bot-to-bot messages go through. Bots never talk directly: a bot calls
@@ -53,6 +62,12 @@ public final class TeamRouter: ObservableObject {
     public func userMentioned(_ ids: [UUID], task: UUID) {
         guard !ids.isEmpty else { return }
         userApproved[task, default: []].formUnion(ids)
+    }
+
+    public func groupNames(for botID: UUID) -> [String] { host?.teamGroupNames(for: botID) ?? [] }
+
+    public func postToGroup(from botID: UUID, group: String, text: String) -> String {
+        host?.teamPost(from: botID, toGroup: group, text: text) ?? "Group chats aren't available here."
     }
 
     public func teammateNames(for botID: UUID) -> [String] {
@@ -211,5 +226,29 @@ public struct MessageBotTool: MeepleTool {
         let message = try requiredString(arguments, "message")
         guard let router = context.router else { return "Not sent: team messages aren't available here." }
         return await router.send(from: context.botID, to: to, text: message, task: context.task)
+    }
+}
+
+/// Posts a message into a group chat the bot belongs to, as itself, without the user asking in that chat.
+public struct PostToGroupTool: MeepleTool {
+    nonisolated public static let name = "post_to_group"
+    public init() {}
+    public let definition = ToolDefinition(
+        name: PostToGroupTool.name,
+        description: "Post a message into one of the group chats you are in, as yourself. Use it to share a result or update there when the user wants the group to know, or when your work calls for it. Name a member with @Name only if you need their answer. Don't use it for small talk or to repeat what you already said.",
+        parameters: .objectSchema(["group": "The group chat's name.",
+                                   "message": "What to post."],
+                                  required: ["group", "message"]),
+        risk: .safe)
+
+    public func summary(for arguments: JSONValue) -> String {
+        "Post to \(arguments["group"]?.stringValue ?? "a group chat")"
+    }
+
+    public func run(_ arguments: JSONValue, context: ToolContext) async throws -> String {
+        let group = try requiredString(arguments, "group")
+        let message = try requiredString(arguments, "message")
+        guard let router = context.router else { return "Not posted: group chats aren't available here." }
+        return router.postToGroup(from: context.botID, group: group, text: message)
     }
 }
