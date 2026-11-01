@@ -51,6 +51,13 @@ public struct ToolContext {
     public var task: TaskContext?
     /// Lets `set_thinking` change how hard the chat asks the model to think. The model name decides how it applies.
     public var setThinking: ((ThinkingLevel) -> String)?
+    /// The bot's own name (for "Forwarded from …").
+    public var botName: String = ""
+    /// The current chat's messages and its attachments folder (for "latest picture" or "last reply" references).
+    public var chatMessages: [ChatMessage] = []
+    public var chatImagesFolder: URL?
+    /// Queues pictures and files to show in this reply's bubble; returns what to tell the bot.
+    public var sendAttachments: ((OutgoingAttachments) -> String)?
 
     public init(botID: UUID, memory: BotMemory, filesFolder: URL) {
         self.botID = botID
@@ -88,7 +95,7 @@ public struct ToolRegistry {
     public init(_ tools: [any MeepleTool]) { self.tools = tools }
 
     public static func standard() -> ToolRegistry {
-        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), ListFilesTool(), ReadFileTool(), WriteFileTool(), RunCommandTool(), WebSearchTool(), WebFetchTool(), MessageBotTool(), SetThinkingTool(), PostToGroupTool()])
+        ToolRegistry([RememberTool(), ForgetTool(), CurrentTimeTool(), WriteNoteFileTool(), ListFilesTool(), ReadFileTool(), WriteFileTool(), RunCommandTool(), WebSearchTool(), WebFetchTool(), MessageBotTool(), SetThinkingTool(), PostToGroupTool(), ForwardMessageTool(), SendAttachmentTool()])
     }
 
     public static var none: ToolRegistry { ToolRegistry([]) }

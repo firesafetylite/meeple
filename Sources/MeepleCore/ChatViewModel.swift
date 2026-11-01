@@ -111,13 +111,25 @@ public final class ChatViewModel: ObservableObject {
         let canMessage = router != nil && (!bot.allowedTeammates.isEmpty || !currentMentions.isEmpty)
         let needsThinkingTool = !ThinkingLevel.supportsReasoning(model: model)
         let groupNames = router?.groupNames(for: bot.id) ?? []
+        let mates = router?.teammateNames(for: bot.id) ?? []
+        let canForward = router != nil && (!groupNames.isEmpty || canMessage)
         let builtIn: [ToolDefinition] = tools.definitions.filter {
             ($0.name != MessageBotTool.name || canMessage) && ($0.name != SetThinkingTool.name || needsThinkingTool)
                 && ($0.name != PostToGroupTool.name || !groupNames.isEmpty)
+                && ($0.name != ForwardMessageTool.name || canForward)
         }.map { def in
-            guard def.name == PostToGroupTool.name else { return def }
             var d = def
-            d.description += " Your group chats: " + groupNames.joined(separator: ", ") + "."
+            switch def.name {
+            case PostToGroupTool.name:
+                d.description += " Your group chats: " + groupNames.joined(separator: ", ") + "."
+            case ForwardMessageTool.name:
+                d.description += " Your group chats: " + (groupNames.isEmpty ? "none" : groupNames.joined(separator: ", "))
+                    + ". Teammates: " + (mates.isEmpty ? "none" : mates.joined(separator: ", ")) + "."
+            case SendAttachmentTool.name where !groupNames.isEmpty:
+                d.description += " Your group chats: " + groupNames.joined(separator: ", ") + "."
+            default:
+                break
+            }
             return d
         }
         let names = Set(builtIn.map(\.name))
@@ -161,14 +173,29 @@ public final class ChatViewModel: ObservableObject {
                     kept.forEach { asked.insert($0.id) }
                     m.toolCalls = kept.isEmpty ? nil : kept
                 }
+                if m.hasAttachments {
+                    // The model only needs to know it sent them, not see them again.
+                    let note = Attachments.sentNote(images: m.images, files: m.files)
+                    m.content = m.content.isEmpty ? note : m.content + "\n" + note
+                    m.images = nil
+                    m.files = nil
+                    if let last = out.last, last.role == .assistant, last.toolCalls == nil, m.toolCalls == nil {
+                        out[out.count - 1].content += "\n" + m.content
+                        continue
+                    }
+                }
                 if m.toolCalls == nil && m.content.isEmpty { continue }
             case .tool:
                 guard let id = m.toolCallID, asked.contains(id) else { continue }
             case .system:
                 continue
             case .user:
-                if m.content.isEmpty && (m.images ?? []).isEmpty { continue }
+                if m.content.isEmpty && (m.images ?? []).isEmpty && (m.files ?? []).isEmpty && m.forwarded == nil { continue }
                 if let quote = m.replyTo { m.content = quote.promptPrefix + m.content }
+                let extra = Attachments.promptText(forward: m.forwarded, files: m.files, folder: imagesFolder)
+                if !extra.isEmpty { m.content = m.content.isEmpty ? extra : m.content + "\n\n" + extra }
+                m.files = nil
+                m.forwarded = nil
                 if let team = m.team {
                     m.content = Self.wrapBotMessage(m.content, from: team.otherBotName, taskID: team.taskID)
                     m.team = nil
@@ -245,6 +272,21 @@ public final class ChatViewModel: ObservableObject {
         replyTask = Task { [weak self] in await self?.runReply() }
     }
 
+    /// Something you forwarded here from another chat. It shows as your message with "Forwarded from …";
+    /// the bot sees it with your next message (no reply starts on its own). Returns a problem, or nil.
+    @discardableResult
+    public func receiveForward(_ payload: OutgoingAttachments) -> String? {
+        do {
+            let stored = try payload.store(in: imagesFolder)
+            messages.append(ChatMessage(role: .user, content: payload.note, images: stored.images.isEmpty ? nil : stored.images,
+                                        files: stored.files.isEmpty ? nil : stored.files, forwarded: payload.forward))
+            persist()
+            return nil
+        } catch {
+            return "Couldn't forward: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+        }
+    }
+
     /// A routine's turn: the prompt goes in as a user message labelled with the routine's name and
     /// runs through the normal reply path. Nothing in this reply (or in teammates it messages) is
     /// auto-approved, whatever the always-allow settings say. Returns false if the chat is busy or paused.
@@ -299,7 +341,8 @@ public final class ChatViewModel: ObservableObject {
     /// Shows a teammate's message in this chat (clearly labelled), runs one reply and returns it.
     /// Waits while the chat is busy with something else, up to `busyTimeout`.
     public func handleTeamTask(from sender: Bot, text: String, task: TaskContext,
-                               busyTimeout: Duration = .seconds(300)) async -> TeamDelivery {
+                               busyTimeout: Duration = .seconds(300),
+                               attachments: OutgoingAttachments? = nil) async -> TeamDelivery {
         let deadline = ContinuousClock.now + busyTimeout
         while isStreaming {
             if isPaused { break }
@@ -314,8 +357,15 @@ public final class ChatViewModel: ObservableObject {
         currentTask = task
         currentMentions = []
         thinkingOverride = nil
+        var stored: (images: [ImageAttachment], files: [FileAttachment]) = ([], [])
+        if let attachments {
+            do { stored = try attachments.store(in: imagesFolder) }
+            catch { return .failed("\(bot.name)'s chat couldn't save the forwarded pictures or files.") }
+        }
         let incoming = ChatMessage(role: .user, content: text,
-                                   team: TeamInfo(taskID: task.taskID, otherBotID: sender.id, otherBotName: sender.name))
+                                   team: TeamInfo(taskID: task.taskID, otherBotID: sender.id, otherBotName: sender.name),
+                                   images: stored.images.isEmpty ? nil : stored.images,
+                                   files: stored.files.isEmpty ? nil : stored.files, forwarded: attachments?.forward)
         messages.append(incoming)
         persist()
         isStreaming = true
@@ -329,8 +379,10 @@ public final class ChatViewModel: ObservableObject {
             return .failed("\(bot.name)'s chat was cleared.")
         }
         let after = messages[(start + 1)...]
-        if let reply = after.last(where: { $0.role == .assistant && $0.kind == .text && !$0.isError && !$0.content.isEmpty }) {
-            return .replied(reply.content)
+        let replies = after.filter { $0.role == .assistant && $0.kind == .text && !$0.isError && ($0.toolCalls ?? []).isEmpty }
+        if let reply = replies.last(where: { !$0.content.isEmpty && !$0.hasAttachments }) ?? replies.last(where: { !$0.content.isEmpty }) {
+            let sent = replies.filter(\.hasAttachments).map { Attachments.sentNote(images: $0.images, files: $0.files) }
+            return .replied(sent.isEmpty ? reply.content : reply.content + "\n" + sent.joined(separator: "\n"))
         }
         return .failed(lastError ?? "\(bot.name) didn't reply.")
     }
@@ -475,6 +527,7 @@ public final class ChatViewModel: ObservableObject {
     }
 
     private func runReply() async {
+        outgoingThisTurn = []
         var toolRounds = 0
         var seenCalls: [String: Int] = [:]
         var earlyStop: EarlyStop?
@@ -548,6 +601,7 @@ public final class ChatViewModel: ObservableObject {
                 break
             }
         }
+        deliverOutgoing()
         if let earlyStop { await finishEarly(earlyStop) }
         if haltStatus == .interrupted {
             messages.append(ChatMessage(role: .assistant, content: Self.sleepMessage, isError: true))
@@ -557,6 +611,33 @@ public final class ChatViewModel: ObservableObject {
         replyTask = nil
         persist()
         onReplyFinished?(bot.id)
+    }
+
+    /// Pictures and files `send_attachment` stored this turn; shown after the reply's text when the turn ends.
+    private var outgoingThisTurn: [ChatMessage] = []
+    static let maxSendsPerReply = 4
+
+    private func queueAttachments(_ payload: OutgoingAttachments) -> String {
+        guard outgoingThisTurn.count < Self.maxSendsPerReply else {
+            return "Not sent: you already sent \(Self.maxSendsPerReply) attachments in this reply. Put several paths in one call."
+        }
+        guard !payload.images.isEmpty || !payload.files.isEmpty else { return "Not sent: there was nothing to attach." }
+        do {
+            let stored = try payload.store(in: imagesFolder)
+            outgoingThisTurn.append(ChatMessage(role: .assistant, content: payload.note,
+                                                images: stored.images.isEmpty ? nil : stored.images,
+                                                files: stored.files.isEmpty ? nil : stored.files))
+            return "Sent \(payload.summary) to the user. It shows in your reply when you finish; don't paste its contents again, just say what it is if useful."
+        } catch {
+            return "Not sent: couldn't save the attachment in this chat."
+        }
+    }
+
+    private func deliverOutgoing() {
+        guard !outgoingThisTurn.isEmpty else { return }
+        messages.append(contentsOf: outgoingThisTurn)
+        outgoingThisTurn = []
+        persist()
     }
 
     private func logTool(_ call: ToolCall, _ arguments: JSONValue?, _ result: String, detail: String? = nil) {
@@ -619,6 +700,12 @@ public final class ChatViewModel: ObservableObject {
             context.dataRoot = storage.root
             context.router = router
             context.task = currentTask ?? TaskContext(taskID: UUID(), originBotID: bot.id)
+            context.botName = bot.name
+            context.chatMessages = messages
+            context.chatImagesFolder = imagesFolder
+            context.sendAttachments = { [weak self] payload in
+                self?.queueAttachments(payload) ?? "Not sent: this chat closed."
+            }
             context.setThinking = { [weak self] level in
                 guard let self else { return "" }
                 self.thinkingOverride = level
@@ -672,11 +759,11 @@ public final class ChatViewModel: ObservableObject {
         let current = Set(messages.map(\.id))
         do {
             if saved.keys.contains(where: { !current.contains($0) }) {
-                let keep = messages.filter { !($0.role == .assistant && $0.content.isEmpty && $0.toolCalls == nil && $0.kind == .text) }
+                let keep = messages.filter { !($0.role == .assistant && $0.content.isEmpty && $0.toolCalls == nil && $0.kind == .text && !$0.hasAttachments) }
                 try storage.saveMessages(keep, botID: bot.id)
                 saved = Dictionary(keep.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             } else {
-                let changed = messages.filter { saved[$0.id] != $0 && !($0.role == .assistant && $0.content.isEmpty && $0.toolCalls == nil && $0.kind == .text) }
+                let changed = messages.filter { saved[$0.id] != $0 && !($0.role == .assistant && $0.content.isEmpty && $0.toolCalls == nil && $0.kind == .text && !$0.hasAttachments) }
                 try storage.appendMessages(changed, botID: bot.id)
                 for m in changed { saved[m.id] = m }
             }

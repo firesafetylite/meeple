@@ -70,10 +70,13 @@ public struct TeamMessage: Codable, Identifiable, Equatable, Sendable {
     public var originBotID: UUID
     /// For replies: the request answered.
     public var replyTo: UUID?
+    /// For forwards: what the loop check compares (the note, quote, link and file names), instead of `text`.
+    public var loopText: String?
 
     public init(id: UUID = UUID(), taskID: UUID, kind: TeamMessageKind, fromBotID: UUID, toBotID: UUID?,
                 fromName: String, toName: String, text: String, date: Date = Date(), hop: Int = 0,
-                originBotID: UUID, replyTo: UUID? = nil) {
+                originBotID: UUID, replyTo: UUID? = nil, loopText: String? = nil) {
+        self.loopText = loopText
         self.id = id
         self.taskID = taskID
         self.kind = kind

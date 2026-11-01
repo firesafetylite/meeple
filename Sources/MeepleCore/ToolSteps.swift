@@ -21,6 +21,13 @@ public enum ToolSummary {
         case "web_search": return "Searched the web: " + clip(args["query"]?.stringValue ?? "", 100)
         case "web_fetch": return "Opened " + clip(shortURL(args["url"]?.stringValue ?? "a web page"), 100)
         case "remember": return "Remember: " + clip(args["note"]?.stringValue ?? args["text"]?.stringValue ?? "", 80)
+        case "forward_message": return "Forward to \(args["to"]?.stringValue ?? "a chat")"
+        case "send_attachment":
+            let paths = [args["path"]?.stringValue].compactMap { $0 } + (args["paths"].flatMap { v -> [String]? in
+                if case .array(let a) = v { return a.compactMap(\.stringValue) } else { return nil } } ?? [])
+            let what = paths.isEmpty ? "a file" : clip(paths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "), 80)
+            if let g = args["group"]?.stringValue, !g.isEmpty { return "Send \(what) to \(g)" }
+            return "Send \(what)"
         default: return friendly(tool).prefix(1).uppercased() + friendly(tool).dropFirst()
         }
     }
@@ -48,6 +55,10 @@ public enum ToolSummary {
                 return "Posted in \(group)"
             }
             if text.hasPrefix("Not posted: ") { return "Couldn't post: " + text.dropFirst("Not posted: ".count) }
+        case "forward_message", "send_attachment":
+            if text.hasPrefix("Forwarded") || text.hasPrefix("Sent") {
+                return String(text.split(separator: ".", maxSplits: 1).first ?? Substring(text))
+            }
         case "set_thinking":
             if let r = text.range(of: "Thinking set to "), let end = text[r.upperBound...].firstIndex(where: { !$0.isLetter }) {
                 return "Thinking set to \(text[r.upperBound..<end]) for this reply"
@@ -72,12 +83,13 @@ public struct ToolStep: Identifiable, Equatable {
     public var failed: Bool {
         if let a = approval, a == .denied || a == .expired { return true }
         guard let r = result else { return false }
-        return r.hasPrefix("Error") || r.hasPrefix("Not run") || r.hasPrefix("Not posted") || r.hasPrefix("SEARCH FAILED")
+        return r.hasPrefix("Error") || r.hasPrefix("Not run") || r.hasPrefix("Not posted") || r.hasPrefix("Not forwarded")
+            || r.hasPrefix("Not sent") || r.hasPrefix("SEARCH FAILED")
     }
 
     /// The single line shown for this step.
     public var line: String {
-        if toolName == "post_to_group" || toolName == "set_thinking", let r = result, !failed {
+        if ["post_to_group", "set_thinking", "forward_message", "send_attachment"].contains(toolName), let r = result, !failed {
             return ToolSummary.line(tool: toolName, result: r)
         }
         if let a = approval, a == .denied || a == .expired { return label + "  →  " + (a == .denied ? "denied" : "expired") }

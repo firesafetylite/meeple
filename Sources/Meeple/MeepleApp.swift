@@ -15,6 +15,7 @@ struct MeepleApp: App {
     private let updaterController: SPUStandardUpdaterController
 
     init() {
+        Attachments.svgRasterizer = { SVGRasterizer.png($0, maxPixel: $1) }
         let storage: MeepleStorage
         do {
             storage = try MeepleStorage(root: MeepleStorage.defaultRoot())

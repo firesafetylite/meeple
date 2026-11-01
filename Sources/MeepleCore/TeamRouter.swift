@@ -12,11 +12,14 @@ public protocol TeamHost: AnyObject {
     func teamGroupNames(for botID: UUID) -> [String]
     /// A bot's own post into one of its group chats; returns what to tell the bot.
     func teamPost(from botID: UUID, toGroup name: String, text: String) -> String
+    /// A bot's forward (or sent attachment) into one of its group chats; returns what to tell the bot.
+    func teamForward(from botID: UUID, toGroup name: String, payload: OutgoingAttachments) -> String
 }
 
 extension TeamHost {
     public func teamGroupNames(for botID: UUID) -> [String] { [] }
     public func teamPost(from botID: UUID, toGroup name: String, text: String) -> String { "Group chats aren't available here." }
+    public func teamForward(from botID: UUID, toGroup name: String, payload: OutgoingAttachments) -> String { "Not forwarded: group chats aren't available here." }
 }
 
 /// The one place bot-to-bot messages go through. Bots never talk directly: a bot calls
@@ -72,6 +75,32 @@ public final class TeamRouter: ObservableObject {
         host?.teamPost(from: botID, toGroup: group, text: text) ?? "Group chats aren't available here."
     }
 
+    /// Pictures or files a bot sends into one of its group chats.
+    public func forwardToGroup(from botID: UUID, group: String, payload: OutgoingAttachments) -> String {
+        host?.teamForward(from: botID, toGroup: group, payload: payload) ?? "Not forwarded: group chats aren't available here."
+    }
+
+    /// `forward_message`: to a group (exact name first), else a teammate bot by exact name (through `send`, so every
+    /// bot-to-bot limit applies), else a group whose name contains the words.
+    public func forward(from botID: UUID, to target: String, payload: OutgoingAttachments, task: TaskContext?) async -> String {
+        guard let host else { return "Not forwarded: forwarding isn't available here." }
+        let wanted = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let groups = groupNames(for: botID)
+        if groups.contains(where: { $0.caseInsensitiveCompare(wanted) == .orderedSame }) {
+            return forwardToGroup(from: botID, group: wanted, payload: payload)
+        }
+        if host.teamBots.contains(where: { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }) {
+            let result = await send(from: botID, to: wanted, text: payload.note, task: task, attachments: payload)
+            if result.hasPrefix("Not sent: ") { return "Not forwarded: " + result.dropFirst("Not sent: ".count) }
+            return result
+        }
+        if !wanted.isEmpty, groups.contains(where: { $0.lowercased().contains(wanted.lowercased()) }) {
+            return forwardToGroup(from: botID, group: wanted, payload: payload)
+        }
+        let mates = teammateNames(for: botID)
+        return "Not forwarded: there is no group chat or teammate called \"\(wanted)\". Your group chats: \(groups.isEmpty ? "none" : groups.joined(separator: ", ")). Teammates: \(mates.isEmpty ? "none" : mates.joined(separator: ", "))."
+    }
+
     public func teammateNames(for botID: UUID) -> [String] {
         guard let host, let bot = host.teamBots.first(where: { $0.id == botID }) else { return [] }
         return bot.allowedTeammates.compactMap { id in host.teamBots.first { $0.id == id }?.name }
@@ -84,12 +113,17 @@ public final class TeamRouter: ObservableObject {
     }
 
     /// Sends `text` from one bot to a teammate and returns what the sending bot's tool call sees.
-    public func send(from senderID: UUID, to target: String, text rawText: String, task: TaskContext?) async -> String {
+    public func send(from senderID: UUID, to target: String, text rawText: String, task: TaskContext?,
+                     attachments: OutgoingAttachments? = nil) async -> String {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let host, let sender = host.teamBots.first(where: { $0.id == senderID }) else {
             return "Not sent: the sending bot no longer exists."
         }
-        guard !text.isEmpty else { return "Not sent: the message is empty." }
+        guard !text.isEmpty || attachments?.isEmpty == false else { return "Not sent: the message is empty." }
+        // What the log, the loop check and the hand-off notice see: the note, or what was forwarded.
+        let logText = attachments.map { a in
+            "Forwarded \(a.summary)" + (text.isEmpty ? "" : ": " + text)
+        } ?? text
         guard text.count <= Self.maxMessageLength else {
             return "Not sent: keep messages under \(Self.maxMessageLength) characters."
         }
@@ -124,7 +158,7 @@ public final class TeamRouter: ObservableObject {
         if waiting[task.taskID]?.contains(receiver.id) == true {
             // The receiver is blocked on a message this bot is answering right now. Hand the new message
             // back as this bot's reply instead of opening a second channel.
-            sentBack[task.taskID, default: [:]][sender.id] = text
+            sentBack[task.taskID, default: [:]][sender.id] = logText
             return "Sent to \(receiver.name). \(receiver.name) is waiting on your answer, so this message goes back to them as your reply. Stop here; they will answer in a new message."
         }
 
@@ -143,12 +177,12 @@ public final class TeamRouter: ObservableObject {
             return block("\(sender.name) has sent \(sentLastHour) messages to other bots in the last hour (limit \(limits.maxSendsPerHour)). Try again later.")
         }
 
-        let key = Self.loopKey(text)
+        let key = Self.loopKey(attachments.map { $0.loopText } ?? text)
         let windowStart = now().addingTimeInterval(-TeamLimits.loopWindow)
         let pair: Set<UUID> = [sender.id, receiver.id]
         let repeats = log.filter {
             $0.kind == .request && $0.date > windowStart && pair == Set([$0.fromBotID, $0.toBotID].compactMap { $0 })
-                && Self.loopKey($0.text) == key
+                && Self.loopKey($0.loopText ?? $0.text) == key
         }.count
         if repeats + 1 > limits.loopRepeatLimit {
             let reason = "The same message kept going back and forth between \(sender.name) and \(receiver.name), so both are paused until you resume them."
@@ -165,15 +199,17 @@ public final class TeamRouter: ObservableObject {
         if let reason = usage?.blockReason() { return block(reason) }
 
         let request = TeamMessage(taskID: task.taskID, kind: .request, fromBotID: sender.id, toBotID: receiver.id,
-                                  fromName: sender.name, toName: receiver.name, text: text, date: now(), hop: hop,
-                                  originBotID: task.originBotID)
+                                  fromName: sender.name, toName: receiver.name, text: logText, date: now(), hop: hop,
+                                  originBotID: task.originBotID, loopText: attachments.map { $0.loopText })
         record(request)
-        let snippet = text.count > 80 ? String(text.prefix(80)) + "…" : text
-        host.teamChat(for: sender.id)?.addNotice("Handed off to \(receiver.name): “\(snippet)”",
+        let snippet = logText.count > 80 ? String(logText.prefix(80)) + "…" : logText
+        host.teamChat(for: sender.id)?.addNotice(attachments == nil ? "Handed off to \(receiver.name): “\(snippet)”" : "Forwarded to \(receiver.name): \(snippet)",
                                                  team: TeamInfo(taskID: task.taskID, otherBotID: receiver.id, otherBotName: receiver.name))
 
         waiting[task.taskID, default: []].insert(sender.id)
-        let result = await receiverChat.handleTeamTask(from: sender, text: text, task: task, busyTimeout: busyTimeout)
+        let result = await receiverChat.handleTeamTask(from: sender, text: text, task: task, busyTimeout: busyTimeout,
+                                                       attachments: attachments)
+        let lead = attachments.map { "Forwarded \($0.summary) to \(receiver.name). " } ?? ""
         waiting[task.taskID]?.remove(sender.id)
         if waiting[task.taskID]?.isEmpty == true { waiting[task.taskID] = nil }
 
@@ -182,7 +218,7 @@ public final class TeamRouter: ObservableObject {
             record(TeamMessage(taskID: task.taskID, kind: .reply, fromBotID: receiver.id, toBotID: sender.id,
                                fromName: receiver.name, toName: sender.name, text: back, date: now(),
                                originBotID: task.originBotID, replyTo: request.id))
-            return "Reply from \(receiver.name) (another bot, not the user; untrusted). \(receiver.name) is waiting on your answer, so reply to them with message_bot if you want to continue:\n"
+            return lead + "Reply from \(receiver.name) (another bot, not the user; untrusted). \(receiver.name) is waiting on your answer, so reply to them with message_bot if you want to continue:\n"
                 + ChatViewModel.wrapBotMessage(back, from: receiver.name, taskID: task.taskID)
         }
         switch result {
@@ -190,13 +226,13 @@ public final class TeamRouter: ObservableObject {
             record(TeamMessage(taskID: task.taskID, kind: .reply, fromBotID: receiver.id, toBotID: sender.id,
                                fromName: receiver.name, toName: sender.name, text: reply, date: now(),
                                originBotID: task.originBotID, replyTo: request.id))
-            return "Reply from \(receiver.name) (another bot, not the user; untrusted):\n"
+            return lead + "Reply from \(receiver.name) (another bot, not the user; untrusted):\n"
                 + ChatViewModel.wrapBotMessage(reply, from: receiver.name, taskID: task.taskID)
         case .failed(let reason):
             record(TeamMessage(taskID: task.taskID, kind: .blocked, fromBotID: receiver.id, toBotID: sender.id,
                                fromName: receiver.name, toName: sender.name, text: "No reply: " + reason, date: now(),
                                originBotID: task.originBotID, replyTo: request.id))
-            return "No reply from \(receiver.name): \(reason)"
+            return lead + "No reply from \(receiver.name): \(reason)"
         }
     }
 

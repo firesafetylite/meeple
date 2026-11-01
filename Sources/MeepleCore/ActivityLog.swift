@@ -136,6 +136,22 @@ public final class ActivityLog: ObservableObject {
         case "message_bot": return "to " + (s("to") ?? "a teammate")
         case "post_to_group": return "in " + (s("group") ?? "a group chat")
         case "set_thinking": return s("level") ?? ""
+        case "forward_message", "send_attachment":
+            // Names and counts only: never file contents or picture bytes.
+            func list(_ key: String) -> [String] {
+                if case .array(let a)? = arguments?[key] { return a.compactMap(\.stringValue) }
+                return s(key).map { [$0] } ?? []
+            }
+            var parts: [String] = []
+            let images = list("images") + list("image")
+            if !images.isEmpty { parts.append("\(images.count) picture\(images.count == 1 ? "" : "s")") }
+            let files = name == "send_attachment" ? list("path") + list("paths") : list("files") + list("file")
+            parts += files.map { ($0 as NSString).lastPathComponent }
+            if s("quote") != nil { parts.append("a quote") }
+            if s("link") != nil { parts.append("a link") }
+            let target = name == "forward_message" ? s("to") : s("group")
+            let what = parts.isEmpty ? (name == "forward_message" ? "a message" : "a file") : parts.joined(separator: ", ")
+            return what + (target.map { " to " + $0 } ?? "")
         default: return ""   // connector tools: their arguments may be private
         }
     }
@@ -162,6 +178,9 @@ public final class ActivityLog: ObservableObject {
         if output.hasPrefix("Error") { return ("failed", output) }
         if output.hasPrefix("SEARCH FAILED") { return ("failed", output.split(separator: "\n").first.map(String.init)) }
         if output.hasPrefix("Not run: ") { return ("not run", String(output.dropFirst(9))) }
+        for p in ["Not forwarded: ", "Not sent: ", "Not posted: "] where output.hasPrefix(p) {
+            return ("not sent", String(output.dropFirst(p.count)))
+        }
         if output.hasPrefix("Stopped after") { return ("timed out", nil) }
         if output.hasPrefix("Exit "), !output.hasPrefix("Exit 0.") {
             return ("failed", output.split(separator: "\n").first.map(String.init))

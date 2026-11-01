@@ -479,6 +479,34 @@ public final class AppModel: ObservableObject {
 
     public static let maxGroupMembers = 8
 
+    /// Where you can forward a message: every bot's chat and every group, minus the chat it came from.
+    public func forwardTargets(excluding: ForwardTarget? = nil) -> [ForwardTarget.Option] {
+        let options = groups.map { ForwardTarget.Option(target: .group($0.id), name: $0.name) }
+            + bots.map { ForwardTarget.Option(target: .bot($0.id), name: $0.name) }
+        return options.filter { $0.target != excluding }
+    }
+
+    /// Forwards one of your chat's messages (its words, pictures and files, copied) into a bot's chat or a group.
+    /// Returns a problem to show, or nil when it worked.
+    @discardableResult
+    public func forwardFromUser(text: String, author: String?, images: [ImageAttachment]?, files: [FileAttachment]?,
+                                folder: URL?, fromName: String, to target: ForwardTarget) -> String? {
+        let payload: OutgoingAttachments
+        do {
+            payload = try .forwarding(text: text, author: author, images: images, files: files, folder: folder, fromName: fromName)
+        } catch {
+            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        switch target {
+        case .bot(let id):
+            guard let chat = chat(for: id) else { return "That bot is gone." }
+            return chat.receiveForward(payload)
+        case .group(let id):
+            guard let chat = groupChat(for: id) else { return "That group is gone." }
+            return chat.receiveForward(payload)
+        }
+    }
+
     /// The chat for a group, created on first use.
     public func groupChat(for id: UUID) -> GroupChatViewModel? {
         if let existing = groupChats[id] { return existing }
@@ -741,6 +769,18 @@ extension AppModel {
     }
 
     public func teamPost(from botID: UUID, toGroup name: String, text: String) -> String {
+        groupPost(from: botID, toGroup: name, text: text, attachments: nil)
+    }
+
+    public func teamForward(from botID: UUID, toGroup name: String, payload: OutgoingAttachments) -> String {
+        let result = groupPost(from: botID, toGroup: name, text: payload.note, attachments: payload)
+        if result.hasPrefix("Not posted: ") {
+            return (payload.forward != nil ? "Not forwarded: " : "Not sent: ") + result.dropFirst("Not posted: ".count)
+        }
+        return result
+    }
+
+    private func groupPost(from botID: UUID, toGroup name: String, text: String, attachments: OutgoingAttachments?) -> String {
         guard let bot = bot(botID) else { return "Not posted: unknown bot." }
         let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let mine = groups.filter { $0.memberIDs.contains(botID) }
@@ -755,8 +795,10 @@ extension AppModel {
             return "Not posted: you have already posted \(GroupChatViewModel.postsPerHour) times in the last hour. Wait before posting again."
         }
         guard let vm = groupChat(for: group.id) else { return "Not posted: that group chat isn't available." }
-        let result = vm.postFromBot(bot, text: text)
-        if result.hasPrefix("Posted") { groupPostTimes[botID] = recent + [Date()] }
+        let result = vm.postFromBot(bot, text: text, attachments: attachments)
+        if result.hasPrefix("Posted") || result.hasPrefix("Forwarded") || result.hasPrefix("Sent") {
+            groupPostTimes[botID] = recent + [Date()]
+        }
         return result
     }
 }

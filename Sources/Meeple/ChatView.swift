@@ -106,6 +106,16 @@ struct ChatView: View {
         }
     }
 
+    /// "Forward to…" for one of this chat's messages: its words, pictures and files go to another chat or group.
+    private func forwardAction(for message: ChatMessage) -> ForwardAction {
+        let chat = chat, model = model
+        return ForwardAction(targets: { model.forwardTargets(excluding: .bot(chat.bot.id)) }) { target in
+            model.forwardFromUser(text: message.content.isEmpty ? (message.forwarded?.quote ?? "") : message.content, author: message.role == .user ? "You" : chat.bot.name,
+                                  images: message.images, files: message.files, folder: chat.imagesFolder,
+                                  fromName: "your chat with \(chat.bot.name)", to: target)
+        }
+    }
+
     /// A reply that only asked to message another bot has no text of its own to show.
     private static func rendersNothing(_ m: ChatMessage) -> Bool {
         guard m.role == .assistant, m.kind == .text, m.content.isEmpty, let calls = m.toolCalls, !calls.isEmpty else { return false }
@@ -155,6 +165,11 @@ struct ChatView: View {
         }
 
         for m in messages {
+            if m.hasAttachments || m.forwarded != nil {
+                flush()   // never fold pictures or files out of sight
+                items.append(.message(m))
+                continue
+            }
             if (m.kind == .notice && m.team != nil) || m.isFromBot, let team = m.team {
                 if let other = runOther, other.caseInsensitiveCompare(team.otherBotName) != .orderedSame { flush() }
                 run.append(contentsOf: pending); pending = []
@@ -227,7 +242,8 @@ struct ChatView: View {
                                     NoticeRow(message: message, openThread: { task in ui.teamFeed = TeamFeedRequest(focus: task) },
                                               onContinue: chat.canContinue(message) ? { chat.continueAfterLimit() } : nil)
                                 } else if message.isFromBot {
-                                    BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded)
+                                    BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded,
+                                                  message: message, folder: chat.imagesFolder)
                                 } else if message.role == .tool {
                                     ToolResultRow(message: message, expanded: botMessagesExpanded)
                                 } else {
@@ -235,7 +251,8 @@ struct ChatView: View {
                                                   toolRanAlready: { if case .message(let n)? = items.indices.contains(index + 1) ? items[index + 1] : nil { return n.role == .tool || n.kind == .approval }; return false }(),
                                                   quotedBot: chat.bot, mentionNames: model.bots.map(\.name),
                                                   onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
-                                                  onReply: message.isError ? nil : { chat.startReply(to: message) })
+                                                  onReply: message.isError ? nil : { chat.startReply(to: message) },
+                                                  forward: message.isError ? nil : forwardAction(for: message))
                                 }
                             }
                             .padding(.top, index == 0 ? 0 : (prev == nil || prevIsUser == isUser ? 0 : 10))
@@ -333,6 +350,9 @@ struct MessageBubble: View {
     var mentionNames: [String] = []
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
+    var forward: ForwardAction?
+
+    private var hasExtras: Bool { message.forwarded != nil || message.hasAttachments }
 
     /// Tool names when this message is only a tool call (no words), apart from `message_bot`, which has its own rows.
     private var toolOnlyNames: [String]? {
@@ -353,8 +373,9 @@ struct MessageBubble: View {
                             .padding(.horizontal, 8).padding(.vertical, 2)
                             .background(Capsule().fill(MeepleTheme.pastel.opacity(0.22)))
                     }
-                    if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
-                    if !message.content.isEmpty || (message.images ?? []).isEmpty {
+                    MessageAttachments(forwarded: message.forwarded, images: message.images, files: message.files,
+                                       folder: imagesFolder, alignment: .trailing)
+                    if !message.content.isEmpty || !hasExtras {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quote.botID == nil ? nil : quotedBot) }
                         MarkdownText(message.content.isEmpty ? "…" : message.content, color: MeepleTheme.onAccent,
                                      codeBackground: MeepleTheme.onAccent.opacity(0.12), mentions: mentionNames)
@@ -364,7 +385,7 @@ struct MessageBubble: View {
                     }
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
-                .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply)
+                .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else if toolOnlyNames != nil {
@@ -377,6 +398,7 @@ struct MessageBubble: View {
         } else {
             HStack {
               VStack(alignment: .leading, spacing: 4) {
+                if !message.content.isEmpty || (message.toolCalls == nil && !hasExtras) {
                 VStack(alignment: .leading, spacing: 6) {
                     if !message.content.isEmpty || message.toolCalls == nil {
                         if message.content.isEmpty && !message.isError {
@@ -398,9 +420,11 @@ struct MessageBubble: View {
                 .padding(.horizontal, MeepleMetrics.bubbleH)
                 .padding(.vertical, MeepleMetrics.bubbleV)
                 .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(MeepleTheme.bubble))
+                }
+                MessageAttachments(forwarded: message.forwarded, images: message.images, files: message.files, folder: imagesFolder)
                 if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
               }
-              .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply)
+              .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
               .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
                 Spacer(minLength: 50)
             }
@@ -779,6 +803,9 @@ struct BotMessageRow: View {
     let sender: String
     let text: String
     let expanded: Bool
+    /// Pictures, files or a forward that came with it.
+    var message: ChatMessage?
+    var folder: URL?
     static let previewLimit = 400
 
     private var isLong: Bool { text.count > Self.previewLimit || text.filter { $0 == "\n" }.count > 6 }
@@ -788,9 +815,14 @@ struct BotMessageRow: View {
             Label(sender, systemImage: "person.2")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
-            MarkdownText(text, color: MeepleTheme.text, codeBackground: MeepleTheme.text.opacity(0.08))
-                .frame(maxHeight: expanded || !isLong ? nil : 130, alignment: .top)
-                .clipped()
+            if !text.isEmpty {
+                MarkdownText(text, color: MeepleTheme.text, codeBackground: MeepleTheme.text.opacity(0.08))
+                    .frame(maxHeight: expanded || !isLong ? nil : 130, alignment: .top)
+                    .clipped()
+            }
+            if let message {
+                MessageAttachments(forwarded: message.forwarded, images: message.images, files: message.files, folder: folder)
+            }
             if isLong && !expanded {
                 Text("Shortened. Press Ctrl+C to show full bot messages.")
                     .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)

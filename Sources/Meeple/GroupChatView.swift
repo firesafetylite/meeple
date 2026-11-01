@@ -10,6 +10,15 @@ struct GroupChatView: View {
 
     private func bot(_ id: UUID?) -> Bot? { id.flatMap { model.bot($0) } }
 
+    /// "Forward to…" for one of this group's messages: its words, pictures and files go to a bot's chat or another group.
+    private func forwardAction(for message: GroupMessage) -> ForwardAction {
+        let chat = chat, model = model
+        return ForwardAction(targets: { model.forwardTargets(excluding: .group(chat.group.id)) }) { target in
+            model.forwardFromUser(text: message.text.isEmpty ? (message.forwarded?.quote ?? "") : message.text, author: message.senderName, images: message.images, files: message.files,
+                                  folder: chat.imagesFolder, fromName: chat.group.name, to: target)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -85,7 +94,8 @@ struct GroupChatView: View {
                                         quotedBot: bot(message.replyTo?.botID),
                                         mentionNames: model.bots.map(\.name),
                                         onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
-                                        onReply: message.isError ? nil : { chat.startReply(to: message) })
+                                        onReply: message.isError ? nil : { chat.startReply(to: message) },
+                                        forward: message.isError ? nil : forwardAction(for: message))
                             .padding(.top, index == 0 ? 0 : (sameSender ? 3 : 12))
                             .id(message.id)
                     }
@@ -177,13 +187,15 @@ struct GroupMessageRow: View {
     var mentionNames: [String] = []
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
+    var forward: ForwardAction?
 
     var body: some View {
         if message.isUser && !message.isError {
             HStack {
                 Spacer(minLength: 50)
                 VStack(alignment: .trailing, spacing: 6) {
-                    if let images = message.images, let folder = imagesFolder { MessagePictures(images: images, folder: folder) }
+                    MessageAttachments(forwarded: message.forwarded, images: message.images, files: message.files,
+                                       folder: imagesFolder, alignment: .trailing)
                     if !message.text.isEmpty {
                         if let quote = message.replyTo { ReplyQuoteBlock(quote: quote, bot: quotedBot) }
                         MarkdownText(message.text, color: MeepleTheme.onAccent, codeBackground: MeepleTheme.onAccent.opacity(0.12), mentions: mentionNames)
@@ -192,7 +204,7 @@ struct GroupMessageRow: View {
                     }
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
-                .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply)
+                .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
             }
         } else if message.isUser {
@@ -216,6 +228,7 @@ struct GroupMessageRow: View {
                     }
                     let colors = bot.map { BotAvatar.bubble(for: $0.colorHex) }
                     let ink = message.isError ? MeepleTheme.danger : (colors?.ink ?? MeepleTheme.text)
+                    if !message.text.isEmpty || message.isError || (message.forwarded == nil && !message.hasAttachments) {
                     Group {
                         if message.isError {
                             Text(message.text).font(.system(size: 14)).foregroundStyle(MeepleTheme.danger)
@@ -225,9 +238,11 @@ struct GroupMessageRow: View {
                     }
                     .padding(.horizontal, MeepleMetrics.bubbleH).padding(.vertical, MeepleMetrics.bubbleV)
                     .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(message.isError ? MeepleTheme.bubble : (colors?.fill ?? MeepleTheme.bubble)))
+                    }
+                    MessageAttachments(forwarded: message.forwarded, images: message.images, files: message.files, folder: imagesFolder)
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
-                .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply)
+                .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
                 .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
                 Spacer(minLength: 50)
             }

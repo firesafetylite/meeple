@@ -40,21 +40,29 @@ struct MessageMenuModifier: ViewModifier {
     let reaction: String?
     let onReact: ((String) -> Void)?
     let onReply: (() -> Void)?
+    var forward: ForwardAction?
     @State private var open = false
 
     func body(content: Content) -> some View {
         content
             .overlay(RightClickCatcher { open = true })
             .popover(isPresented: $open, arrowEdge: .bottom) {
-                MessageMenuContent(text: text, reaction: reaction, onReact: onReact, onReply: onReply) { open = false }
+                MessageMenuContent(text: text, reaction: reaction, onReact: onReact, onReply: onReply, forward: forward) { open = false }
             }
     }
 }
 
 extension View {
-    func messageMenu(text: String, reaction: String?, onReact: ((String) -> Void)?, onReply: (() -> Void)?) -> some View {
-        modifier(MessageMenuModifier(text: text, reaction: reaction, onReact: onReact, onReply: onReply))
+    func messageMenu(text: String, reaction: String?, onReact: ((String) -> Void)?, onReply: (() -> Void)?,
+                     forward: ForwardAction? = nil) -> some View {
+        modifier(MessageMenuModifier(text: text, reaction: reaction, onReact: onReact, onReply: onReply, forward: forward))
     }
+}
+
+/// "Forward to…" in a message's menu: the chats it can go to, and what to do with the pick (returns a problem or nil).
+struct ForwardAction {
+    let targets: () -> [ForwardTarget.Option]
+    let send: (ForwardTarget) -> String?
 }
 
 struct MessageMenuContent: View {
@@ -62,8 +70,11 @@ struct MessageMenuContent: View {
     let reaction: String?
     let onReact: ((String) -> Void)?
     let onReply: (() -> Void)?
+    var forward: ForwardAction?
     let close: () -> Void
     @State private var showMore = false
+    @State private var showForward = false
+    @State private var forwardProblem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -95,6 +106,31 @@ struct MessageMenuContent: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
                 close()
+            }
+            if let forward {
+                row("Forward to…", "arrowshape.turn.up.right") {
+                    withAnimation(.easeOut(duration: 0.15)) { showForward.toggle() }
+                }
+                if showForward {
+                    let targets = forward.targets()
+                    if targets.isEmpty {
+                        Text("No other chats yet.").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted).padding(.leading, 38).padding(.vertical, 4)
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(targets) { option in
+                                row(option.name, option.isGroup ? "person.3" : "person.crop.circle") {
+                                    if let problem = forward.send(option.target) { forwardProblem = problem } else { close() }
+                                }
+                                .padding(.leading, 16)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 220)
+                    if let forwardProblem {
+                        Text(forwardProblem).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.danger).padding(.leading, 6)
+                    }
+                }
             }
         }
         .padding(10)
