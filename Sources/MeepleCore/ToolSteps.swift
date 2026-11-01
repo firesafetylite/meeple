@@ -128,6 +128,71 @@ public struct ToolStep: Identifiable, Equatable {
     }
 }
 
+/// Settings > Chat > "Show tool calls". Display only: the Activity Log records every call either way.
+public enum ToolCallDisplay: String, Codable, CaseIterable, Sendable {
+    /// Every step, as before.
+    case show
+    /// Just the "Used N tools" line; it doesn't open.
+    case collapsed
+    /// No routine tool rows. Approvals, failed steps and notices still show.
+    case hidden
+
+    public var title: String {
+        switch self {
+        case .show: return "Show"
+        case .collapsed: return "Collapsed"
+        case .hidden: return "Hidden"
+        }
+    }
+}
+
+/// What a chat draws for its tool activity under each `ToolCallDisplay` choice.
+public enum ToolRows {
+    /// The steps to draw for one run, and whether the row may open to them. nil draws nothing.
+    /// Hidden still keeps failed steps (denied, expired, errors) so nothing that needs attention disappears.
+    public static func visible(_ steps: [ToolStep], display: ToolCallDisplay) -> (steps: [ToolStep], expandable: Bool)? {
+        guard !steps.isEmpty else { return nil }
+        switch display {
+        case .show: return (steps, true)
+        case .collapsed: return (steps, false)
+        case .hidden:
+            let failed = steps.filter(\.failed)
+            return failed.isEmpty ? nil : (failed, true)
+        }
+    }
+
+    /// Folds runs of tool calls, approvals and results into one group item each, applying `display`.
+    /// An approval still waiting for an answer always stays on its own, whatever the setting.
+    public static func group<Item>(_ items: [Item], message: (Item) -> ChatMessage?, pending: Set<UUID>,
+                                   display: ToolCallDisplay,
+                                   makeGroup: (_ id: UUID, _ steps: [ToolStep], _ expandable: Bool) -> Item) -> [Item] {
+        var out: [Item] = []
+        var run: [ChatMessage] = []
+        func flush() {
+            guard let first = run.first else { return }
+            if let shown = visible(ToolStep.build(from: run), display: display) {
+                out.append(makeGroup(first.id, shown.steps, shown.expandable))
+            }
+            run = []
+        }
+        for item in items {
+            guard let m = message(item), ToolStep.isStepMessage(m) else {
+                flush(); out.append(item); continue
+            }
+            if m.kind == .approval, pending.contains(m.id) {
+                // The call message just before it is what the card already describes.
+                if let id = m.approval?.toolCallID, let last = run.last, last.role == .assistant,
+                   last.toolCalls?.contains(where: { $0.id == id }) == true { run.removeLast() }
+                flush(); out.append(item)
+            } else {
+                run.append(m)
+            }
+        }
+        flush()
+        return out
+    }
+}
+
 private extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

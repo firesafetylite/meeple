@@ -454,6 +454,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// "Think before replying": when several bots may answer a group message, each plans privately (a small extra
     /// request) before they take turns. Off skips planning to save tokens. On by default.
     public var thinkBeforeReplying: Bool
+    /// "Show tool calls" in chats: every step (default), only the "Used N tools" line, or hidden. Display only.
+    public var toolCallDisplay: ToolCallDisplay
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
@@ -461,7 +463,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false,
                 quickLauncherEnabled: Bool = true, maxToolSteps: Int = AppSettings.defaultMaxToolSteps,
                 smartGroupReplies: Bool = true, botsCanPing: Bool = true,
-                thinkBeforeReplying: Bool = true) {
+                thinkBeforeReplying: Bool = true, toolCallDisplay: ToolCallDisplay = .show) {
+        self.toolCallDisplay = toolCallDisplay
         self.thinkBeforeReplying = thinkBeforeReplying
         self.smartGroupReplies = smartGroupReplies
         self.botsCanPing = botsCanPing
@@ -498,6 +501,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         smartGroupReplies = try c.decodeIfPresent(Bool.self, forKey: .smartGroupReplies) ?? true
         botsCanPing = try c.decodeIfPresent(Bool.self, forKey: .botsCanPing) ?? true
         thinkBeforeReplying = try c.decodeIfPresent(Bool.self, forKey: .thinkBeforeReplying) ?? true
+        toolCallDisplay = (try? c.decodeIfPresent(ToolCallDisplay.self, forKey: .toolCallDisplay)) ?? .show
     }
 
     /// Keeps a hand-edited value sensible (1...100).

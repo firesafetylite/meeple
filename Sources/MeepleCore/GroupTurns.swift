@@ -170,6 +170,26 @@ public enum GroupTurns {
         return GroupTurnPlan(queue: [one], mustAnswer: [one], cap: defaultCap, smart: true)
     }
 
+    /// Who may answer a message a member bot posted on its own (`post_to_group`). Never the poster, never a paused bot,
+    /// nobody is made to answer, and at most `maxPingReplies` replies. "Everyone"/the group's name, or `smart` off
+    /// (Smart group replies off, or the group set to Every bot): all of them in turn. Named bots (`useNames`, i.e. pings
+    /// on): those. Otherwise the one best fit.
+    public static func planForBotPost(text: String, posterID: UUID, members: [Bot], history: [GroupMessage],
+                                      smart: Bool, useNames: Bool, groupName: String? = nil) -> GroupTurnPlan {
+        let active = members.filter { !$0.paused && $0.id != posterID }
+        guard !active.isEmpty else { return GroupTurnPlan(queue: [], mustAnswer: [], cap: 0, smart: true) }
+        let limit = maxPingReplies
+        if !smart || asksEveryone(text, groupName: groupName) {
+            return GroupTurnPlan(queue: active.map(\.id), mustAnswer: [], cap: min(limit, active.count), smart: true)
+        }
+        let named = useNames ? addressed(in: text, among: active) : []
+        if !named.isEmpty {
+            return GroupTurnPlan(queue: named.map(\.id), mustAnswer: [], cap: min(limit, max(defaultCap, named.count)), smart: true)
+        }
+        let one = pickResponder(text: text, replyToBotID: nil, active: active, history: history)
+        return GroupTurnPlan(queue: [one], mustAnswer: [], cap: 1, smart: true)
+    }
+
     /// "Smart group replies" is off: every active bot answers, in member order, whatever the message says.
     public static func planForEveryBot(members: [Bot]) -> GroupTurnPlan {
         let ids = members.filter { !$0.paused }.map(\.id)

@@ -318,9 +318,15 @@ public final class GroupChatViewModel: ObservableObject {
     /// Most posts one bot may make into group chats per hour, so a loop can't flood them.
     nonisolated public static let postsPerHour = 10
 
-    /// A member bot posts `rawText` here on its own (from the `post_to_group` tool). With "Bots can ping each other"
-    /// on, members it names with @Name get one turn each to answer (within the ping caps); otherwise it just appears.
-    /// Returns what the bot is told.
+    /// Bot posts that arrived while the group was busy; each gets its turn when the current one ends.
+    private var queuedPosts: [GroupMessage] = []
+    /// The bot post the current round answers, if any (the prompts say a bot wrote it, not the user).
+    private var answeringPost: GroupMessage?
+
+    /// A member bot posts `rawText` here on its own (from the `post_to_group` tool), and the group gets a turn on it
+    /// like any new message: with "Bots can ping each other" on, members it names with @Name answer (ping rules);
+    /// otherwise the usual picking chooses who may answer (never the poster), and they may pass. Every reply it sets
+    /// off counts toward `GroupTurns.maxPingReplies`. Returns what the bot is told.
     public func postFromBot(_ bot: Bot, text rawText: String) -> String {
         guard group.memberIDs.contains(bot.id) else { return "Not posted: you are not a member of \"\(group.name)\"." }
         let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxMessageLength))
@@ -329,23 +335,56 @@ public final class GroupChatViewModel: ObservableObject {
         let message = GroupMessage(senderBotID: bot.id, senderName: bot.name, text: text)
         messages.append(message)
         persist(message)
-        let named = Mentions.mentioned(in: text, among: members, excluding: bot.id).filter { !$0.paused }
-        guard host?.groupBotsCanPing == true, !named.isEmpty else {
-            return "Posted in \"\(group.name)\"." + (named.isEmpty ? "" : " Bots can't ping each other right now, so nobody was asked to answer.")
+        let pingsOn = host?.groupBotsCanPing == true
+        let mentioned = Mentions.mentioned(in: text, among: members, excluding: bot.id)
+        let named = mentioned.filter { !$0.paused }
+        let hasOthers = members.contains { $0.id != bot.id && !$0.paused }
+        let reply: String
+        if pingsOn, !named.isEmpty {
+            reply = "Posted in \"\(group.name)\" and asked \(named.map(\.name).joined(separator: ", ")) to answer there. Their replies stay in the group; you won't see them here."
+        } else if !hasOthers {
+            reply = "Posted in \"\(group.name)\"."
+        } else {
+            reply = "Posted in \"\(group.name)\". The other bots there may answer if they have something to add; their replies stay in the group and you won't see them here."
+                + (!pingsOn && !mentioned.isEmpty ? " Bots can't ping each other right now, so your @mentions don't choose who answers." : "")
         }
-        let list = named.map(\.name).joined(separator: ", ")
-        if isRunning { return "Posted in \"\(group.name)\". The group is busy right now, so \(list) won't answer this post." }
-        runTask = Task { [weak self] in await self?.run(nil, text: "", pings: [message]) }
-        return "Posted in \"\(group.name)\" and asked \(list) to answer there. Their replies stay in the group; you won't see them here."
+        guard hasOthers else { return reply }
+        if isRunning || runTask != nil {
+            queuedPosts.append(message)
+        } else {
+            runTask = Task { [weak self] in await self?.run(nil, text: "", posts: [message]) }
+        }
+        return reply
+    }
+
+    /// The group's turn on one bot post: @mentions route it (pings on), otherwise `GroupTurns.planForBotPost` picks.
+    private func answerPost(_ post: GroupMessage) async {
+        guard let poster = post.senderBotID, !Task.isCancelled else { return }
+        let pingsOn = host?.groupBotsCanPing == true
+        if pingsOn, Mentions.mentioned(in: post.text, among: members, excluding: poster).contains(where: { !$0.paused }) {
+            await followPings(from: [post])
+            return
+        }
+        let history = Array(messages.prefix { $0.id != post.id })
+        let plan = GroupTurns.planForBotPost(text: post.text, posterID: poster, members: members, history: history,
+                                             smart: host?.groupSmartReplies != false && group.replyMode == .relevant,
+                                             useNames: pingsOn, groupName: group.name)
+        guard !plan.queue.isEmpty else { return }
+        answeringPost = post
+        defer { answeringPost = nil }
+        roundPosted = []
+        let round = await runUserRound(plan, text: post.text)
+        let left = GroupTurns.maxPingReplies - round.posted.count
+        if !round.stopped, left > 0 { await followPings(from: round.posted, budget: left) }
     }
 
     // MARK: The conversation loop
 
     /// One user message (`plan`), then any replies bots' @mentions set off. With no plan, only `pings` are followed.
-    private func run(_ plan: GroupTurnPlan?, text: String, pings: [GroupMessage] = []) async {
+    private func run(_ plan: GroupTurnPlan?, text: String, pings: [GroupMessage] = [], posts: [GroupMessage] = []) async {
         isRunning = true
         roundPosted = []
-        defer { isRunning = false; typing = []; liveMessageIDs = []; runTask = nil; roundPosted = [] }
+        defer { isRunning = false; typing = []; liveMessageIDs = []; runTask = nil; roundPosted = []; answeringPost = nil }
         var posted = pings
         var stopped = false
         if let plan {
@@ -354,6 +393,15 @@ public final class GroupChatViewModel: ObservableObject {
             stopped = round.stopped
         }
         if !stopped { await followPings(from: posted) }
+        // Bot posts (post_to_group), including any that came in meanwhile, each get the group's turn in order.
+        var pending = posts
+        while !Task.isCancelled {
+            if pending.isEmpty { pending = queuedPosts; queuedPosts = [] }
+            guard !pending.isEmpty else { break }
+            if blockReason() != nil { break }
+            await answerPost(pending.removeFirst())
+        }
+        if Task.isCancelled { queuedPosts = [] }
     }
 
     private func runUserRound(_ plan: GroupTurnPlan, text: String) async -> (posted: [GroupMessage], stopped: Bool) {
@@ -421,7 +469,7 @@ public final class GroupChatViewModel: ObservableObject {
     /// Bots named with @Name in bot replies get one turn each to answer, after the round: at most
     /// `GroupTurns.maxPingReplies` per user message, never the sender itself, never a paused bot. A pinged bot may pass,
     /// and its own @mentions can wake others within the same caps.
-    private func followPings(from seed: [GroupMessage]) async {
+    private func followPings(from seed: [GroupMessage], budget: Int = GroupTurns.maxPingReplies) async {
         guard host?.groupBotsCanPing == true else { return }
         var queue: [(by: GroupMessage, bot: Bot)] = []
         var pinged = Set<UUID>()
@@ -434,7 +482,7 @@ public final class GroupChatViewModel: ObservableObject {
         }
         seed.forEach(enqueue)
         var calls = 0
-        while !queue.isEmpty, calls < GroupTurns.maxPingReplies, !Task.isCancelled {
+        while !queue.isEmpty, calls < budget, !Task.isCancelled {
             let (by, bot) = queue.removeFirst()
             if let reason = blockReason() { fail(reason); return }
             if members.first(where: { $0.id == bot.id })?.paused ?? bot.paused { continue }
@@ -486,7 +534,8 @@ public final class GroupChatViewModel: ObservableObject {
 
         PRIVATE PLANNING STEP. Nobody sees this answer. \(peers.isEmpty ? "" : "\(peers.joined(separator: ", ")) \(peers.count == 1 ? "is" : "are") planning at the same time. ")\
         Afterwards the bots that have something to add speak one at a time, each seeing the replies before it, and duplicates and filler are dropped. \
-        Decide whether you should reply to the user's latest message. Plan reply false if it is for another bot, if it is a greeting or small talk \
+        \(answeringPost.map { "The latest message is from \($0.senderName), another bot, posted here on its own; the user didn't write it. Plan to reply only if you have something useful for the group about it (an answer to a question it asked, a correction, a real next step). A status report or announcement usually needs no reply.\n" } ?? "")\
+        Decide whether you should reply to the latest message. Plan reply false if it is for another bot, if it is a greeting or small talk \
         (one bot answering is enough), or if you have nothing specific to add. Never plan a reply only to say you are staying out.
         \(mustAnswer ? "The user asked you specifically, so plan to reply.\n" : "")\
         Answer with only one line of JSON and nothing else: {"reply": true or false, "angle": "a few words on what you would add", "draft": "a one or two sentence gist"}
@@ -654,6 +703,15 @@ public final class GroupChatViewModel: ObservableObject {
             system += "\n\n\(plan) speak one at a time; any replies already posted for the user's latest message are in the conversation above. Adjust to them: skip points already made, build on them instead of repeating them, or reply with exactly \(GroupTurns.passMarker) if nothing is left to add. Repeats and filler are dropped."
         }
         if pingedBy != nil {
+        } else if let post = answeringPost, !mustAnswer {
+            system += """
+
+
+            The latest message is from \(post.senderName), another bot, posted here on its own; the user didn't write it. \
+            Reply only if you have something useful for the group about it: an answer to a question it asked, a correction, or a real next step. \
+            A status report or announcement usually needs no reply. Otherwise reply with exactly \(GroupTurns.passMarker) and nothing else. \
+            Don't thank it, acknowledge it, or restate it.
+            """
         } else if mustAnswer {
             system += "\n\nThe user asked you specifically. The latest message is for you, so answer it. Don't repeat what others already said."
         } else if smart {

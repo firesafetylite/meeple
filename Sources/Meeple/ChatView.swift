@@ -117,12 +117,12 @@ struct ChatView: View {
     enum ChatItem: Identifiable {
         case message(ChatMessage)
         case collapsed(CollapsedConversation)
-        case tools(id: UUID, steps: [ToolStep])
+        case tools(id: UUID, steps: [ToolStep], expandable: Bool)
         var id: UUID {
             switch self {
             case .message(let m): return m.id
             case .collapsed(let c): return c.id
-            case .tools(let id, _): return id
+            case .tools(let id, _, _): return id
             }
         }
         var lastMessage: ChatMessage? {
@@ -176,30 +176,16 @@ struct ChatView: View {
     }
 
     /// Runs of tool calls, approvals and results become one group. An approval still waiting for you stays on its own.
-    static func groupTools(_ items: [ChatItem], pending: Set<UUID>) -> [ChatItem] {
-        var out: [ChatItem] = []
-        var run: [ChatMessage] = []
-        func flush() {
-            guard let first = run.first else { return }
-            let steps = ToolStep.build(from: run)
-            if !steps.isEmpty { out.append(.tools(id: first.id, steps: steps)) }
-            run = []
-        }
-        for item in items {
-            guard case .message(let m) = item, ToolStep.isStepMessage(m) else {
-                flush(); out.append(item); continue
-            }
-            if m.kind == .approval, pending.contains(m.id) {
-                // The call message just before it is what the card already describes.
-                if let id = m.approval?.toolCallID, let last = run.last, last.role == .assistant,
-                   last.toolCalls?.contains(where: { $0.id == id }) == true { run.removeLast() }
-                flush(); out.append(item)
-            } else {
-                run.append(m)
-            }
-        }
-        flush()
-        return out
+    /// "Show tool calls" (Settings) decides how much of each run shows; approvals waiting for you always do.
+    static func groupTools(_ items: [ChatItem], pending: Set<UUID>, display: ToolCallDisplay = .show) -> [ChatItem] {
+        ToolRows.group(items, message: { $0.lastMessage }, pending: pending, display: display) { .tools(id: $0, steps: $1, expandable: $2) }
+    }
+
+    /// With tool rows hidden or collapsed, a bot busy with tools would otherwise look frozen.
+    private var showsWorkingDots: Bool {
+        guard chat.isStreaming, model.settings.toolCallDisplay != .show, chat.pendingApprovalIDs.isEmpty else { return false }
+        guard let last = chat.messages.last else { return true }
+        return !(last.role == .assistant && last.kind == .text && last.toolCalls == nil)   // that bubble shows its own dots
     }
 
     private var messagesList: some View {
@@ -215,11 +201,12 @@ struct ChatView: View {
                         .padding(.top, 60)
                     }
                     let visible = chat.messages.filter { !Self.rendersNothing($0) }
-                    let items = Self.groupTools(Self.collapseConversations(visible), pending: Set(chat.pendingApprovalIDs))
+                    let items = Self.groupTools(Self.collapseConversations(visible), pending: Set(chat.pendingApprovalIDs),
+                                                display: model.settings.toolCallDisplay)
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         switch item {
-                        case .tools(_, let steps):
-                            ToolGroupRow(steps: steps, live: chat.isStreaming && index == items.count - 1)
+                        case .tools(_, let steps, let expandable):
+                            ToolGroupRow(steps: steps, live: chat.isStreaming && index == items.count - 1, expandable: expandable)
                                 .padding(.top, index == 0 ? 0 : 6)
                                 .id(item.id)
                         case .collapsed(let convo):
@@ -254,6 +241,16 @@ struct ChatView: View {
                             .padding(.top, index == 0 ? 0 : (prev == nil || prevIsUser == isUser ? 0 : 10))
                             .id(message.id)
                         }
+                    }
+                    if showsWorkingDots {
+                        HStack(spacing: 8) {
+                            ThinkingDots()
+                                .padding(.horizontal, MeepleMetrics.bubbleH).padding(.vertical, MeepleMetrics.bubbleV)
+                                .background(RoundedRectangle(cornerRadius: MeepleMetrics.bubbleRadius).fill(MeepleTheme.bubble))
+                            Spacer()
+                        }
+                        .padding(.top, 8)
+                        .help("\(chat.bot.name) is working")
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -459,6 +456,8 @@ struct ToolResultRow: View {
 struct ToolGroupRow: View {
     let steps: [ToolStep]
     let live: Bool
+    /// Off for "Show tool calls: Collapsed": only the summary line, which doesn't open.
+    var expandable = true
     @State private var open = false
     @State private var openStep: String?
 
@@ -474,7 +473,15 @@ struct ToolGroupRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if steps.count == 1, let only = steps.first {
+            if !expandable {
+                HStack(spacing: 6) {
+                    Image(systemName: steps.contains(where: \.failed) ? "exclamationmark.circle" : "wrench.and.screwdriver")
+                        .font(.system(size: 11))
+                    Text(steps.count == 1 && !(live && steps[0].isRunning)
+                         ? "Used 1 tool · \(ToolSummary.friendly(steps[0].toolName))" : header).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            } else if steps.count == 1, let only = steps.first {
                 stepRow(only)
             } else {
                 Button { open.toggle() } label: {

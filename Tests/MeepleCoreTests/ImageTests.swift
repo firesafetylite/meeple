@@ -307,15 +307,16 @@ final class PostToGroupTests: XCTestCase {
         XCTAssertFalse(app.chat(for: outsider.id)!.offeredTools.contains { $0.name == "post_to_group" })
     }
 
-    func testPlainPostAppearsAsTheBotAndNobodyAnswers() async throws {
-        let (app, a, _, _, g) = try makeApp()
-        let result = app.teamPost(from: a.id, toGroup: "crew", text: "Build is green.")
-        XCTAssertTrue(result.hasPrefix("Posted"), result)
+    func testPlainPostAppearsAsTheBotAndTheGroupGetsATurn() async throws {
+        let (app, a, b, _, g) = try makeApp()
+        let result = app.teamPost(from: a.id, toGroup: "crew", text: "Build is green, deploy at five.")
+        XCTAssertTrue(result.hasPrefix("Posted") && result.contains("may answer"), result)
         let vm = app.groupChat(for: g.id)!
         await vm.waitUntilIdle()
-        XCTAssertEqual(vm.messages.map(\.text), ["Build is green."])
+        XCTAssertEqual(vm.messages.first?.text, "Build is green, deploy at five.")
         XCTAssertEqual(vm.messages.first?.senderBotID, a.id)
-        XCTAssertEqual(app.storage.loadGroupMessages(g.id).count, 1)
+        XCTAssertEqual(vm.messages.dropFirst().map(\.senderBotID), [b.id], "the other member gets one turn")
+        XCTAssertEqual(app.storage.loadGroupMessages(g.id).count, 2)
     }
 
     func testMentionedMemberAnswersABotPostOnce() async throws {
@@ -328,15 +329,15 @@ final class PostToGroupTests: XCTestCase {
         XCTAssertEqual(vm.messages.count, 2)
     }
 
-    func testBotPostMentionsDoNothingWithPingingOff() async throws {
+    func testWithPingingOffMentionsDontRouteButTheGroupStillGetsATurn() async throws {
         let (app, a, b, _, g) = try makeApp()
         try app.setBotsCanPing(false)
         let result = app.teamPost(from: a.id, toGroup: "Crew", text: "@Ben can you check this?")
-        XCTAssertTrue(result.hasPrefix("Posted"), result)
+        XCTAssertTrue(result.hasPrefix("Posted") && result.contains("can't ping"), result)
         let vm = app.groupChat(for: g.id)!
         await vm.waitUntilIdle()
-        XCTAssertFalse(vm.messages.contains { $0.senderBotID == b.id })
-        XCTAssertEqual(vm.messages.count, 1)
+        XCTAssertEqual(vm.messages.filter { $0.senderBotID == b.id }.count, 1)
+        XCTAssertEqual(vm.messages.count, 2)
     }
 
     func testNonMembersAndUnknownGroupsAreRefused() throws {

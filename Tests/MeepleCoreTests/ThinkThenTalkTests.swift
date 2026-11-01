@@ -349,11 +349,12 @@ final class ThinkThenTalkTests: XCTestCase {
         await chat.waitUntilIdle()
         XCTAssertEqual(p.talks, ["Ann"])
         XCTAssertTrue(p.requests("talk:Ann")[0].messages[0].content.contains("Don't @mention other bots"))
-        // A bot's own post doesn't route either.
+        // A bot's own post doesn't route by its @mentions either; the group still gets one ordinary turn on it.
         let result = app.teamPost(from: app.bots[0].id, toGroup: "Crew", text: "@Cy can you check the build?")
-        XCTAssertTrue(result.hasPrefix("Posted"))
+        XCTAssertTrue(result.hasPrefix("Posted") && result.contains("can't ping"), result)
         await chat.waitUntilIdle()
-        XCTAssertEqual(p.talks, ["Ann"])
+        XCTAssertEqual(p.talks.count, 2, "one turn for the post")
+        XCTAssertNotEqual(p.talks.last, "Ann", "never the poster")
     }
 
     func testPostToGroupMentionWakesThatBot() async throws {
@@ -507,5 +508,262 @@ final class ThinkBeforeReplyingTests: XCTestCase {
         await chat.waitUntilIdle()
         XCTAssertEqual(Set(p.plans), ["plan:Ann", "plan:Ben"])
         XCTAssertEqual(p.talks, ["Ann", "Ben"])
+    }
+}
+
+/// A bot's `post_to_group` post gives the group a turn, like any new message.
+@MainActor
+final class BotPostTurnTests: XCTestCase {
+    var root: URL!
+    var apps: [AppModel] = []
+    override func setUp() async throws { root = try makeTempRoot() }
+    override func tearDown() async throws { apps = []; try? FileManager.default.removeItem(at: root) }
+
+    nonisolated static let topics = ["Ann": "the disk is nearly full", "Ben": "restart the VM tonight",
+                                     "Cy": "the backup failed", "Dee": "memory looks fine"]
+    static let report = "VM status on the Mac: CPU 40 percent, disk 91 percent, two containers restarting overnight."
+
+    func make(_ p: ChatProvider, style: GroupReplyStyle = .thinkThenTalk, think: Bool = true) throws -> (AppModel, [Bot], GroupChatViewModel) {
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        apps.append(app)
+        let bots = try ["Ann", "Ben", "Cy", "Dee"].map { try app.createBot(name: $0, job: "Helps.") }
+        let g = try app.createGroup(name: "Crew", memberIDs: bots.map(\.id))
+        try app.updateGroup(id: g.id, name: "Crew", memberIDs: g.memberIDs, replyStyle: style)
+        try app.setThinkBeforeReplying(think)
+        return (app, bots, app.groupChat(for: g.id)!)
+    }
+
+    func bots(_ chat: GroupChatViewModel) -> [String] { chat.messages.dropFirst().filter { !$0.isError }.map(\.senderName) }
+
+    func testUnaddressedPostGivesOneBotATurnAndNeverThePoster() async throws {
+        let p = PhaseProvider { name, _, _ in "Worth noting \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p)
+        let result = app.teamPost(from: b[0].id, toGroup: "Crew", text: Self.report)
+        XCTAssertTrue(result.hasPrefix("Posted"), result)
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks.count, 1, "one relevant responder")
+        XCTAssertFalse(p.talks.contains("Ann"))
+        XCTAssertEqual(bots(chat).count, 1)
+        let prompt = p.requests("talk:\(p.talks[0])")[0].messages[0].content
+        XCTAssertTrue(prompt.contains("Ann, another bot"), "told a bot wrote it")
+        XCTAssertTrue(prompt.contains("[PASS]"))
+    }
+
+    func testTheResponderMayPassAndNobodyIsForced() async throws {
+        let p = PhaseProvider { _, _, _ in "[PASS]" }
+        let (app, b, chat) = try make(p)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: Self.report)
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks.count, 1, "given the chance, no fallback")
+        XCTAssertEqual(chat.messages.count, 1)
+    }
+
+    func testFillerAcknowledgementIsDropped() async throws {
+        let p = PhaseProvider { _, _, _ in "Still here... want a fifth fact or a different topic?" }
+        let (app, b, chat) = try make(p)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: Self.report)
+        await chat.waitUntilIdle()
+        XCTAssertEqual(chat.messages.count, 1)
+    }
+
+    func testEveryonePostThinksFirstThenTakesTurnsWithinTheCap() async throws {
+        let p = PhaseProvider { name, isPlan, _ in
+            isPlan ? #"{"reply": true, "angle": "\#(Self.topics[name]!)"}"# : "Worth noting \(Self.topics[name]!)."
+        }
+        let (app, b, chat) = try make(p)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: "Everyone: " + Self.report + " Thoughts?")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(Set(p.plans), ["plan:Ben", "plan:Cy", "plan:Dee"], "the poster doesn't plan")
+        XCTAssertFalse(p.talks.contains("Ann"))
+        XCTAssertLessThanOrEqual(p.talks.count, GroupTurns.maxPingReplies)
+        XCTAssertEqual(p.maxRunning > 0, true)
+    }
+
+    func testEveryonePostWithThinkingOffMakesNoPlanningCalls() async throws {
+        let p = PhaseProvider { name, _, _ in "Worth noting \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p, think: false)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: "Everyone: " + Self.report + " Thoughts?")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.plans, [])
+        XCTAssertFalse(p.talks.isEmpty)
+        XCTAssertFalse(p.talks.contains("Ann"))
+        XCTAssertLessThanOrEqual(p.talks.count, GroupTurns.maxPingReplies)
+    }
+
+    func testMentionOnlyWakeStillWorks() async throws {
+        let p = PhaseProvider { name, _, _ in "Checked: \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p)
+        let result = app.teamPost(from: b[0].id, toGroup: "Crew", text: "@Cy " + Self.report)
+        XCTAssertTrue(result.contains("asked Cy"), result)
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks, ["Cy"])
+        XCTAssertEqual(p.plans, [])
+    }
+
+    func testPingChainsFromAPostStopAtTheCap() async throws {
+        let next = ["Ben": "Cy", "Cy": "Dee", "Dee": "Ann", "Ann": "Ben"]
+        let p = PhaseProvider { name, _, _ in "Over to @\(next[name]!) about \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: "@Ben " + Self.report)
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks.count, GroupTurns.maxPingReplies)
+        XCTAssertEqual(p.talks.first, "Ben")
+    }
+
+    func testUnaddressedPostRepliesAndTheirPingsShareOneCap() async throws {
+        let next = ["Ann": "Ben", "Ben": "Cy", "Cy": "Dee", "Dee": "Ben"]
+        let p = PhaseProvider { name, _, _ in "Over to @\(next[name]!) about \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p, think: false)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: "Everyone: " + Self.report + " Thoughts?")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks.count, GroupTurns.maxPingReplies)
+    }
+
+    func testPostWhileTheGroupIsBusyGetsItsTurnAfterwards() async throws {
+        let p = PhaseProvider(openAll: false) { name, _, _ in "Worth noting \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p)
+        chat.send(text: "Cy, how's the backup?")
+        let end = Date().addingTimeInterval(5)
+        while p.starts.isEmpty && Date() < end { try await Task.sleep(for: .milliseconds(5)) }
+        let result = app.teamPost(from: b[0].id, toGroup: "Crew", text: Self.report)
+        XCTAssertTrue(result.hasPrefix("Posted"), result)
+        p.openGate("*")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks.count, 2, "the user's message, then the post")
+        XCTAssertFalse(p.talks.contains("Ann"))
+    }
+
+    func testSmartRepliesOffGivesEveryOtherBotATurnUpToTheCap() async throws {
+        let p = PhaseProvider { name, _, _ in "Worth noting \(Self.topics[name]!)." }
+        let (app, b, chat) = try make(p, style: .allAtOnce)
+        try app.setSmartGroupReplies(false)
+        _ = app.teamPost(from: b[0].id, toGroup: "Crew", text: Self.report)
+        await chat.waitUntilIdle()
+        XCTAssertEqual(Set(p.talks), ["Ben", "Cy", "Dee"])
+        XCTAssertEqual(p.plans, [])
+    }
+
+    func testPlanForBotPostRules() throws {
+        let bots = ["Ann", "Ben", "Cy", "Dee"].map { Bot(name: $0, job: "") }
+        var paused = bots; paused[3].paused = true
+        let one = GroupTurns.planForBotPost(text: Self.report, posterID: bots[0].id, members: paused, history: [],
+                                            smart: true, useNames: true)
+        XCTAssertEqual(one.queue.count, 1)
+        XCTAssertFalse(one.queue.contains(bots[0].id))
+        XCTAssertFalse(one.queue.contains(bots[3].id))
+        XCTAssertEqual(one.mustAnswer, [])
+        XCTAssertNil(one.fallback)
+        let all = GroupTurns.planForBotPost(text: "everyone, " + Self.report, posterID: bots[0].id, members: bots,
+                                            history: [], smart: true, useNames: true)
+        XCTAssertEqual(all.queue, bots.dropFirst().map(\.id))
+        XCTAssertLessThanOrEqual(all.cap, GroupTurns.maxPingReplies)
+        let named = GroupTurns.planForBotPost(text: "Cy, the backup failed", posterID: bots[0].id, members: bots,
+                                              history: [], smart: true, useNames: true)
+        XCTAssertEqual(named.queue, [bots[2].id])
+        let off = GroupTurns.planForBotPost(text: "hi", posterID: bots[0].id, members: bots, history: [], smart: false, useNames: true)
+        XCTAssertEqual(off.queue, bots.dropFirst().map(\.id))
+        let alone = GroupTurns.planForBotPost(text: "hi", posterID: bots[0].id, members: [bots[0]], history: [], smart: true, useNames: true)
+        XCTAssertTrue(alone.queue.isEmpty)
+    }
+}
+
+/// Settings > Chat > "Show tool calls".
+final class ToolCallDisplayTests: XCTestCase {
+    enum Item { case message(ChatMessage), tools(UUID, [ToolStep], Bool)
+        var message: ChatMessage? { if case .message(let m) = self { return m }; return nil }
+    }
+
+    func call(_ id: String, _ tool: String) -> ChatMessage {
+        var m = ChatMessage(role: .assistant, content: "")
+        m.toolCalls = [ToolCall(id: id, name: tool, arguments: "{}")]
+        return m
+    }
+    func result(_ id: String, _ tool: String, _ text: String) -> ChatMessage {
+        var m = ChatMessage(role: .tool, content: text)
+        m.toolCallID = id; m.toolName = tool
+        return m
+    }
+
+    func items(_ display: ToolCallDisplay, _ messages: [ChatMessage], pending: Set<UUID> = []) -> [Item] {
+        ToolRows.group(messages.map { .message($0) }, message: { $0.message }, pending: pending, display: display) { .tools($0, $1, $2) }
+    }
+
+    func testSettingDefaultsToShowAndRoundTrips() throws {
+        XCTAssertEqual(AppSettings().toolCallDisplay, .show)
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"model":"grok-4"}"#.utf8))
+        XCTAssertEqual(old.toolCallDisplay, .show)
+        var s = AppSettings(); s.toolCallDisplay = .hidden
+        let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.toolCallDisplay, .hidden)
+        let odd = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"model":"grok-4","toolCallDisplay":"sideways"}"#.utf8))
+        XCTAssertEqual(odd.toolCallDisplay, .show, "an unknown value falls back to Show")
+    }
+
+    @MainActor
+    func testSettingPersistsThroughTheApp() throws {
+        let root = try makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let p = PhaseProvider { _, _, _ in "x" }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        XCTAssertEqual(app.settings.toolCallDisplay, .show)
+        try app.setToolCallDisplay(.collapsed)
+        let again = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        XCTAssertEqual(again.settings.toolCallDisplay, .collapsed)
+    }
+
+    var routine: [ChatMessage] {
+        [ChatMessage(role: .user, content: "check the VM"),
+         call("1", "run_command"), result("1", "run_command", "ok"),
+         call("2", "read_file"), result("2", "read_file", "contents"),
+         ChatMessage(role: .assistant, content: "All good.")]
+    }
+
+    func testShowKeepsEveryStepAndItOpens() {
+        let out = items(.show, routine)
+        XCTAssertEqual(out.count, 3)
+        guard case .tools(_, let steps, let open) = out[1] else { return XCTFail() }
+        XCTAssertEqual(steps.count, 2); XCTAssertTrue(open)
+    }
+
+    func testCollapsedKeepsOnlyTheGroupLine() {
+        let out = items(.collapsed, routine)
+        XCTAssertEqual(out.count, 3)
+        guard case .tools(_, let steps, let open) = out[1] else { return XCTFail() }
+        XCTAssertEqual(steps.count, 2, "for the Used N tools count")
+        XCTAssertFalse(open, "no step details")
+    }
+
+    func testHiddenRemovesRoutineToolsButKeepsTheConversation() {
+        let out = items(.hidden, routine)
+        XCTAssertEqual(out.compactMap { $0.message?.content }, ["check the VM", "All good."])
+        XCTAssertFalse(out.contains { if case .tools = $0 { return true }; return false })
+    }
+
+    func testHiddenKeepsPendingApprovalsFailuresAndNotices() {
+        var approval = ChatMessage(role: .assistant, content: "", kind: .approval)
+        approval.approval = ApprovalInfo(toolName: "run_command", summary: "rm", arguments: #"{"command":"rm -rf x"}"#, toolCallID: "3", status: .pending)
+        var notice = ChatMessage(role: .assistant, content: "Stopped after 25 tool steps.")
+        notice.kind = .notice
+        var error = ChatMessage(role: .assistant, content: "The request failed.")
+        error.isError = true
+        let msgs = routine + [call("4", "web_fetch"), result("4", "web_fetch", "Error: timed out"), notice, error,
+                              call("3", "run_command"), approval]
+        let out = items(.hidden, msgs, pending: [approval.id])
+        let kept = out.compactMap(\.message)
+        XCTAssertTrue(kept.contains { $0.id == approval.id }, "approval card always shows")
+        XCTAssertTrue(kept.contains { $0.id == notice.id }, "notice with Continue shows")
+        XCTAssertTrue(kept.contains { $0.id == error.id })
+        let groups = out.compactMap { if case .tools(_, let s, _) = $0 { return s }; return nil }
+        XCTAssertEqual(groups.count, 1, "only the failed step's group")
+        XCTAssertEqual(groups.first?.map(\.toolName), ["web_fetch"])
+        XCTAssertTrue(groups.first?.allSatisfy(\.failed) ?? false)
+    }
+
+    func testDeniedApprovalStillShowsWhenHidden() {
+        var approval = ChatMessage(role: .assistant, content: "", kind: .approval)
+        approval.approval = ApprovalInfo(toolName: "run_command", summary: "x", arguments: "{}", toolCallID: "5", status: .denied)
+        let out = items(.hidden, [call("5", "run_command"), approval])
+        guard case .tools(_, let steps, _)? = out.first else { return XCTFail("denied step kept") }
+        XCTAssertTrue(steps[0].failed)
     }
 }

@@ -656,6 +656,14 @@ public final class AppModel: ObservableObject {
         settings = next
     }
 
+    /// "Show tool calls": how much tool activity chats show. The Activity Log keeps everything either way.
+    public func setToolCallDisplay(_ display: ToolCallDisplay) throws {
+        var next = settings
+        next.toolCallDisplay = display
+        try storage.saveSettings(next)
+        settings = next
+    }
+
     /// Turns "Bots can ping each other" on or off for every group chat. Takes effect from the next reply.
     public func setBotsCanPing(_ on: Bool) throws {
         var next = settings
