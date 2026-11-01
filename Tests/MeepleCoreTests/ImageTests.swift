@@ -125,7 +125,7 @@ final class ImageTests: XCTestCase {
         XCTAssertNil(chat.attachImage(data: png(40, 40)))
         chat.send(text: "look")
         await chat.waitUntilIdle()
-        XCTAssertEqual(p.requests.count, 2)
+        XCTAssertEqual(p.requests.count, 4, "two private plans, then two replies")
         for r in p.requests {
             let user = r.messages.last { $0.role == .user && $0.content.hasPrefix("You:") }!
             XCTAssertEqual(user.images?.count, 1)
@@ -318,13 +318,24 @@ final class PostToGroupTests: XCTestCase {
         XCTAssertEqual(app.storage.loadGroupMessages(g.id).count, 1)
     }
 
-    func testMentionedMemberDoesNotAnswerABotPost() async throws {
+    func testMentionedMemberAnswersABotPostOnce() async throws {
         let (app, a, b, _, g) = try makeApp()
+        let result = app.teamPost(from: a.id, toGroup: "Crew", text: "@Ben can you check this?")
+        XCTAssertTrue(result.hasPrefix("Posted") && result.contains("Ben"), result)
+        let vm = app.groupChat(for: g.id)!
+        await vm.waitUntilIdle()
+        XCTAssertEqual(vm.messages.filter { $0.senderBotID == b.id }.count, 1, "the pinged bot gets one turn")
+        XCTAssertEqual(vm.messages.count, 2)
+    }
+
+    func testBotPostMentionsDoNothingWithPingingOff() async throws {
+        let (app, a, b, _, g) = try makeApp()
+        try app.setBotsCanPing(false)
         let result = app.teamPost(from: a.id, toGroup: "Crew", text: "@Ben can you check this?")
         XCTAssertTrue(result.hasPrefix("Posted"), result)
         let vm = app.groupChat(for: g.id)!
         await vm.waitUntilIdle()
-        XCTAssertFalse(vm.messages.contains { $0.senderBotID == b.id }, "a bot's @mention never makes another bot reply")
+        XCTAssertFalse(vm.messages.contains { $0.senderBotID == b.id })
         XCTAssertEqual(vm.messages.count, 1)
     }
 

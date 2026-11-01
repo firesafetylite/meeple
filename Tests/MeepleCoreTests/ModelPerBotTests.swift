@@ -79,9 +79,11 @@ final class ModelPerBotTests: XCTestCase {
         try app.setBotPaused(c.id, true)
         let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: .everyone)
         let chat = app.groupChat(for: g.id)!
-        chat.send(text: "hello")
+        chat.send(text: "what should we build next?")
         await chat.waitUntilIdle()
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Ben"], "a paused bot sits it out")
-        XCTAssertEqual(p.requests.map(\.model), ["app-model", "ben-model"])
+        // Each bot plans and then replies with its own model.
+        XCTAssertEqual(p.requests.filter { $0.maxTokens != nil }.map(\.model).sorted(), ["app-model", "ben-model"])
+        XCTAssertEqual(p.requests.filter { $0.maxTokens == nil }.map(\.model), ["app-model", "ben-model"])
     }
 }

@@ -243,7 +243,7 @@ public struct PostToGroupTool: MeepleTool {
     public init() {}
     public let definition = ToolDefinition(
         name: PostToGroupTool.name,
-        description: "Post a message into one of the group chats you are in, as yourself. Use it to share a result or update there when the user wants the group to know, or when your work calls for it. Other bots don't reply to it; they only answer the user. Don't use it for small talk or to repeat what you already said.",
+        description: "Post a message into one of the group chats you are in, as yourself. Use it to share a result or update there when the user wants the group to know, or when your work calls for it. Name a member with @Name only if you need their answer to a specific question; if bots can ping each other, that bot gets one chance to answer in the group. Don't use it for small talk or to repeat what you already said.",
         parameters: .objectSchema(["group": "The group chat's name.",
                                    "message": "What to post."],
                                   required: ["group", "message"]),

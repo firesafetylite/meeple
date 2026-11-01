@@ -137,13 +137,13 @@ final class SmartGroupChatTests: XCTestCase {
     override func setUp() async throws { root = try makeTempRoot() }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
-    func trio(_ p: GroupScriptProvider, mode: GroupReplyMode = .relevant, together: Bool = true) throws -> (AppModel, GroupChat, GroupChatViewModel) {
+    func trio(_ p: GroupScriptProvider, mode: GroupReplyMode = .relevant, style: GroupReplyStyle = .allAtOnce) throws -> (AppModel, GroupChat, GroupChatViewModel) {
         let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
         apps.append(app)
         let a = try app.createBot(name: "Ann", job: "Plans.")
         let b = try app.createBot(name: "Ben", job: "Writes.")
         let c = try app.createBot(name: "Cy", job: "Checks.")
-        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode, thinkTogether: together)
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode, replyStyle: style)
         return (app, g, app.groupChat(for: g.id)!)
     }
     func botNames(_ chat: GroupChatViewModel) -> [String] { chat.messages.filter { $0.senderBotID != nil }.map(\.senderName) }
@@ -213,21 +213,22 @@ final class SmartGroupChatTests: XCTestCase {
         XCTAssertEqual(p.requests.count, 2)
     }
 
-    func testCapRespectedAndNoBotToBotLoop() async throws {
+    func testPingPongStopsAtOneTurnPerBot() async throws {
         let p = GroupScriptProvider { name, _ in name == "Ann" ? "@Ben ping" : (name == "Ben" ? "@Ann pong" : "[PASS]") }
         let (_, _, chat) = try trio(p)
         chat.send(text: "@Ann go")
         await chat.waitUntilIdle()
-        XCTAssertEqual(botNames(chat), ["Ann"], "a bot's @mention never makes another bot reply")
-        XCTAssertEqual(p.requests.count, 1)
-        XCTAssertEqual(chat.messages.last?.text, "Ben ping", "the @ is dropped from a bot's reply")
+        // Ben answers Ann's ping once; Ann answers Ben's once, but her repeat is dropped. Then it stops.
+        XCTAssertEqual(botNames(chat), ["Ann", "Ben"])
+        XCTAssertEqual(p.requests.count, 3)
+        XCTAssertEqual(chat.messages.last?.text, "@Ann pong", "the @ stays so it shows as a mention")
     }
 
     func testDuplicateReplyIsDropped() async throws {
         let p = GroupScriptProvider { name, _ in
             name == "Cy" ? "A fresh angle from Cy about museums." : "Not tokens, think of footsteps: the more you take the more you leave."
         }
-        let (app, g, chat) = try trio(p, together: false)
+        let (app, g, chat) = try trio(p, style: .thinkThenTalk)
         chat.send(text: "all of you: tokens?")
         await chat.waitUntilIdle()
         XCTAssertEqual(botNames(chat), ["Ann", "Cy"])

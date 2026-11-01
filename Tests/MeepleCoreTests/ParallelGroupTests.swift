@@ -68,12 +68,12 @@ final class ParallelGroupTests: XCTestCase {
     override func setUp() async throws { root = try makeTempRoot() }
     override func tearDown() async throws { apps = []; try? FileManager.default.removeItem(at: root) }
 
-    func make(_ p: ChatProvider, names: [String] = ["Ann", "Ben", "Cy"], group: String = "Crew", together: Bool = true,
+    func make(_ p: ChatProvider, names: [String] = ["Ann", "Ben", "Cy"], group: String = "Crew", style: GroupReplyStyle = .allAtOnce,
               mode: GroupReplyMode = .relevant) throws -> (AppModel, GroupChat, GroupChatViewModel) {
         let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
         apps.append(app)
         let ids = try names.map { try app.createBot(name: $0, job: "Helps.").id }
-        let g = try app.createGroup(name: group, memberIDs: ids, replyMode: mode, thinkTogether: together)
+        let g = try app.createGroup(name: group, memberIDs: ids, replyMode: mode, replyStyle: style)
         return (app, g, app.groupChat(for: g.id)!)
     }
 
@@ -206,25 +206,33 @@ final class ParallelGroupTests: XCTestCase {
         XCTAssertEqual(bots(chat), names)
     }
 
-    func testToggleOffAnswersOneAfterAnother() async throws {
-        let p = GatedProvider(openAll: true) { name, _, _ in "Hi from \(name)" }
-        let (app, g, chat) = try make(p, together: false)
-        XCTAssertFalse(app.groups.first!.thinkTogether)
-        chat.send(text: "Ann and Ben, hello?")
+    func testReplyStyleIsSavedAndAllAtOnceStillWorks() async throws {
+        let p = GatedProvider(openAll: true) { name, _, _ in name == "Ann" ? "Start with the budget." : "Ask the designers first." }
+        let (app, g, chat) = try make(p, style: .allAtOnce)
+        XCTAssertEqual(app.groups.first!.replyStyle, .allAtOnce)
+        chat.send(text: "Ann and Ben, ideas?")
         await chat.waitUntilIdle()
-        XCTAssertEqual(p.log, ["start:Ann", "end:Ann", "start:Ben", "end:Ben"])
-        XCTAssertTrue(p.requests(for: "Ben")[0].messages.map(\.content).contains("Ann: Hi from Ann"))
-        XCTAssertEqual(p.maxRunning, 1)
-        try app.updateGroup(id: g.id, name: "Crew", memberIDs: g.memberIDs, thinkTogether: true)
-        XCTAssertTrue(chat.group.thinkTogether)
-        XCTAssertTrue(app.storage.loadGroups().first!.thinkTogether)
+        XCTAssertEqual(p.startCount, 2, "all at once: no planning calls")
+        XCTAssertTrue(p.requests(for: "Ann").allSatisfy { $0.maxTokens == nil })
+        XCTAssertEqual(bots(chat), ["Ann", "Ben"])
+        try app.updateGroup(id: g.id, name: "Crew", memberIDs: g.memberIDs, replyStyle: .thinkThenTalk)
+        XCTAssertEqual(chat.group.replyStyle, .thinkThenTalk)
+        XCTAssertEqual(app.storage.loadGroups().first!.replyStyle, .thinkThenTalk)
     }
 
-    func testOldGroupsLoadWithThinkTogetherOn() throws {
-        let json = #"{"id":"\#(UUID().uuidString)","name":"Old","memberIDs":[],"createdAt":0,"hasUnread":false}"#
+    /// Groups saved with the older "Think at the same time" switch load with "Think first, then take turns",
+    /// whether that switch was on or off (and so do groups saved before either existed).
+    func testOldThinkTogetherSettingMigratesToThinkFirst() throws {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom(MeepleDateCoding.decode)
-        XCTAssertTrue(try d.decode(GroupChat.self, from: Data(json.utf8)).thinkTogether)
+        for extra in ["", #","thinkTogether":true"#, #","thinkTogether":false"#] {
+            let json = #"{"id":"\#(UUID().uuidString)","name":"Old","memberIDs":[],"createdAt":0,"hasUnread":false\#(extra)}"#
+            XCTAssertEqual(try d.decode(GroupChat.self, from: Data(json.utf8)).replyStyle, .thinkThenTalk, extra)
+        }
+        let saved = GroupChat(name: "New", memberIDs: [], replyStyle: .allAtOnce)
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .custom(MeepleDateCoding.encode)
+        XCTAssertEqual(try d.decode(GroupChat.self, from: e.encode(saved)).replyStyle, .allAtOnce)
     }
 
     func testBusyBotIsNotStartedTwice() async throws {
@@ -263,48 +271,6 @@ final class ParallelGroupTests: XCTestCase {
 
     // MARK: The screenshot cases ("crew" with Meeple 1, 2 and 3)
 
-    func testHi1OnlyCallsMeeple1() async throws {
-        let p = GatedProvider(openAll: true) { name, _, _ in name == "Meeple 1" ? "Hey!" : "That's @Meeple 1's cue." }
-        let (_, _, chat) = try make(p, names: ["Meeple 1", "Meeple 2", "Meeple 3"], group: "crew")
-        chat.send(text: "hi 1")
-        await chat.waitUntilIdle()
-        XCTAssertEqual(p.log.filter { $0.hasPrefix("start:") }, ["start:Meeple 1"])
-        XCTAssertEqual(bots(chat), ["Meeple 1"])
-    }
-
-    func testAll3OfYouCallsEachBotOnceAndMentionsNeverRoute() async throws {
-        let p = GatedProvider(openAll: true) { name, _, _ in
-            switch name {
-            case "Meeple 1": return "Octopuses have three hearts. @Meeple 2 got one?"
-            case "Meeple 2": return "Honey never spoils. @Meeple 3, your turn."
-            default: return "Bananas are berries, strawberries aren't."
-            }
-        }
-        let (_, _, chat) = try make(p, names: ["Meeple 1", "Meeple 2", "Meeple 3"], group: "crew")
-        chat.send(text: "hey crew all 3 of you discuss smth random")
-        await chat.waitUntilIdle()
-        XCTAssertEqual(p.startCount, 3, "\(p.log) \(chat.members.map(\.name)) \(chat.group.name) \(chat.messages.map(\.text))")
-        for n in ["Meeple 1", "Meeple 2", "Meeple 3"] { XCTAssertEqual(p.starts(n), 1) }
-        XCTAssertEqual(bots(chat), ["Meeple 1", "Meeple 2", "Meeple 3"])
-        XCTAssertFalse(chat.messages.contains { $0.senderBotID != nil && $0.text.contains("@Meeple") })
-        XCTAssertTrue(p.requests(for: "Meeple 3")[0].messages[0].content.contains("at the same time"))
-    }
-
-    func testBotReplyMentionsNeverRouteAndChitChatGetsOneReply() async throws {
-        let p = GatedProvider(openAll: true) { name, _, _ in name == "Meeple 1" ? "@Meeple 2 your turn" : "Hey there." }
-        let (_, _, chat) = try make(p, names: ["Meeple 1", "Meeple 2", "Meeple 3"], group: "crew")
-        chat.send(text: "@Meeple 1 go")
-        await chat.waitUntilIdle()
-        XCTAssertEqual(p.startCount, 1)
-        XCTAssertEqual(chat.messages.last?.text, "Meeple 2 your turn")
-        for text in ["so guys", "hi"] {
-            let before = p.startCount
-            chat.send(text: text)
-            await chat.waitUntilIdle()
-            XCTAssertEqual(p.startCount - before, 1, "\"\(text)\" gets one reply")
-        }
-        XCTAssertTrue(p.requests(for: "Meeple 1")[0].messages[0].content.contains("Don't @mention other bots"))
-    }
 }
 
 /// The app-wide "Smart group replies" switch in Settings.
@@ -331,7 +297,10 @@ final class SmartGroupRepliesSettingTests: XCTestCase {
     }
 
     func testOffMakesEveryActiveBotAnswerEveryMessage() async throws {
-        let p = GatedProvider(openAll: true) { name, _, _ in "A distinct reply from \(name) about \(name.count * 7) things" }
+        let facts = ["Meeple 1": "octopus hearts", "Meeple 2": "honey never spoils", "Meeple 3": "bananas are berries", "Meeple 4": "x"]
+        let p = GatedProvider(openAll: true) { name, req, _ in
+            req.maxTokens != nil ? #"{"reply": true, "angle": "\#(facts[name]!)"}"# : "Fun fact: \(facts[name]!)."
+        }
         let app = try make(p)
         let ids = try ["Meeple 1", "Meeple 2", "Meeple 3", "Meeple 4"].map { try app.createBot(name: $0, job: "Helps.").id }
         try app.setBotPaused(ids[3], true)
@@ -342,7 +311,7 @@ final class SmartGroupRepliesSettingTests: XCTestCase {
             let before = p.startCount
             chat.send(text: text)
             await chat.waitUntilIdle()
-            XCTAssertEqual(p.startCount - before, 3, "\"\(text)\": every active bot answers")
+            XCTAssertEqual(p.startCount - before, 6, "\"\(text)\": every active bot plans, then answers")
             XCTAssertEqual(Array(chat.messages.suffix(3).map(\.senderName)), ["Meeple 1", "Meeple 2", "Meeple 3"], text)
         }
         XCTAssertEqual(p.starts("Meeple 4"), 0, "a paused bot never answers")

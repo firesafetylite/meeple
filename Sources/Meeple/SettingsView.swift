@@ -158,6 +158,15 @@ struct SettingsView: View {
                      ? "Only the bot a message is for answers, unless you name several bots or ask everyone. Each group's \"Bots reply\" setting applies."
                      : "Every bot answers every message in all group chats. Each group's \"Bots reply\" setting is ignored.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Bots can ping each other", isOn: Binding(
+                    get: { model.settings.botsCanPing },
+                    set: { on in
+                        do { try model.setBotsCanPing(on) } catch { status = error.localizedDescription }
+                    }))
+                Text(model.settings.botsCanPing
+                     ? "When a bot @mentions another bot in a group chat, that bot gets one turn to answer (at most 3 bot-to-bot replies per message)."
+                     : "Bots' @mentions are just names. Only your messages decide who answers.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Quick launcher") {
                 Toggle("Open the quick launcher with \(QuickLauncher.hotKeyText)", isOn: Binding(

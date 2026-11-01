@@ -448,14 +448,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// "Smart group replies": only the bot a message is for answers in group chats. On by default. When off,
     /// every active bot answers every message (the old "Every bot" behavior) and each group's "Bots reply" is ignored.
     public var smartGroupReplies: Bool
+    /// "Bots can ping each other": a bot's @mention of another group member gives that bot one turn to answer
+    /// (within small caps). On by default.
+    public var botsCanPing: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
                 limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
                 commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false,
                 quickLauncherEnabled: Bool = true, maxToolSteps: Int = AppSettings.defaultMaxToolSteps,
-                smartGroupReplies: Bool = true) {
+                smartGroupReplies: Bool = true, botsCanPing: Bool = true) {
         self.smartGroupReplies = smartGroupReplies
+        self.botsCanPing = botsCanPing
         self.maxToolSteps = AppSettings.clampToolSteps(maxToolSteps)
         self.quickLauncherEnabled = quickLauncherEnabled
         self.allowOutsideWorkspace = allowOutsideWorkspace
@@ -487,6 +491,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         quickLauncherEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickLauncherEnabled) ?? true
         maxToolSteps = AppSettings.clampToolSteps(try c.decodeIfPresent(Int.self, forKey: .maxToolSteps) ?? AppSettings.defaultMaxToolSteps)
         smartGroupReplies = try c.decodeIfPresent(Bool.self, forKey: .smartGroupReplies) ?? true
+        botsCanPing = try c.decodeIfPresent(Bool.self, forKey: .botsCanPing) ?? true
     }
 
     /// Keeps a hand-edited value sensible (1...100).

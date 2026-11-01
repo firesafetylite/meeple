@@ -41,27 +41,27 @@ final class GroupChatTests: XCTestCase {
         return app
     }
 
-    func trio(_ app: AppModel, mode: GroupReplyMode = .relevant, together: Bool = true) throws -> (GroupChat, GroupChatViewModel) {
+    func trio(_ app: AppModel, mode: GroupReplyMode = .relevant, style: GroupReplyStyle = .allAtOnce) throws -> (GroupChat, GroupChatViewModel) {
         let a = try app.createBot(name: "Ann", job: "Plans.")
         let b = try app.createBot(name: "Ben", job: "Writes.")
         let c = try app.createBot(name: "Cy", job: "Checks.")
-        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode, thinkTogether: together)
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode, replyStyle: style)
         return (g, app.groupChat(for: g.id)!)
     }
 
     func testOneAfterAnotherEveryBotAnswersInOrderAndSeesTheOthers() async throws {
         let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
         let app = makeApp(p)
-        let (_, chat) = try trio(app, mode: .everyone, together: false)
-        chat.send(text: "hello all")
+        let (_, chat) = try trio(app, mode: .everyone, style: .thinkThenTalk)
+        chat.send(text: "what does everyone think?")
         await chat.waitUntilIdle()
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Ben", "Cy"])
-        XCTAssertEqual(chat.messages.map(\.text), ["hello all", "Hi from Ann", "Hi from Ben", "Hi from Cy"])
+        XCTAssertEqual(chat.messages.map(\.text), ["what does everyone think?", "Hi from Ann", "Hi from Ben", "Hi from Cy"])
         // Cy's request carried Ann's and Ben's lines, labelled by speaker.
         let last = p.requests.last!.messages.map(\.content).joined(separator: "\n")
         XCTAssertTrue(last.contains("Ann: Hi from Ann"))
         XCTAssertTrue(last.contains("Ben: Hi from Ben"))
-        XCTAssertTrue(last.contains("You: hello all"))
+        XCTAssertTrue(last.contains("You: what does everyone think?"))
         XCTAssertFalse(chat.isRunning)
     }
 
@@ -83,14 +83,22 @@ final class GroupChatTests: XCTestCase {
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ben"])
     }
 
-    func testABotNamingAnotherNeverMakesItReply() async throws {
+    func testABotNamingAnotherGivesItOneTurn() async throws {
         let p = GroupScriptProvider { name, _ in name == "Ann" ? "Over to you @Cy, what do you think?" : "Thanks @Ann, I agree." }
-        let (_, chat) = try trio(makeApp(p))
+        let app = makeApp(p)
+        let (_, chat) = try trio(app)
         chat.send(text: "@Ann start")
         await chat.waitUntilIdle()
-        XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann"])
-        XCTAssertEqual(chat.messages[1].text, "Over to you Cy, what do you think?")
-        XCTAssertEqual(p.requests.count, 1)
+        // Cy answers Ann's ping; Cy's ping back gives Ann one turn, but her repeat is dropped.
+        XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Cy"])
+        XCTAssertEqual(chat.messages[1].text, "Over to you @Cy, what do you think?")
+        XCTAssertEqual(p.requests.count, 3)
+        // With "Bots can ping each other" off, a bot's @mention is just a name.
+        try app.setBotsCanPing(false)
+        chat.send(text: "@Ann again")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.requests.count, 4)
+        XCTAssertEqual(chat.messages.last?.senderName, "Ann")
     }
 
     func testPassIsNeverShownOrSaved() async throws {
@@ -103,13 +111,14 @@ final class GroupChatTests: XCTestCase {
         XCTAssertEqual(storage.loadGroupMessages(g.id).map(\.senderName), ["You", "Ann", "Cy"])
     }
 
-    func testEveryBotModeNoPingPong() async throws {
+    func testEveryBotModePingPongStopsAtTheCaps() async throws {
         let p = GroupScriptProvider { name, _ in name == "Ann" ? "@Ben ping" : (name == "Ben" ? "@Ann pong" : "PASS") }
         let (_, chat) = try trio(makeApp(p), mode: .everyone)
         chat.send(text: "@Ann go")
         await chat.waitUntilIdle()
-        XCTAssertEqual(chat.messages.filter { $0.senderBotID != nil }.map(\.senderName), ["Ann"])
-        XCTAssertEqual(p.requests.count, 1)
+        // Ann, then Ben once (pinged), then Ann once (pinged back; her repeat is dropped). Nobody twice.
+        XCTAssertEqual(chat.messages.filter { $0.senderBotID != nil }.map(\.senderName), ["Ann", "Ben"])
+        XCTAssertEqual(p.requests.count, 3)
     }
 
     func testMessagesSurviveARestart() async throws {

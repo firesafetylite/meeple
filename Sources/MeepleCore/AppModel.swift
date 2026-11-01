@@ -490,14 +490,14 @@ public final class AppModel: ObservableObject {
 
     @discardableResult
     public func createGroup(name: String, memberIDs: [UUID], replyMode: GroupReplyMode = .relevant,
-                            thinkTogether: Bool = true) throws -> GroupChat {
+                            replyStyle: GroupReplyStyle = .thinkThenTalk) throws -> GroupChat {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = memberIDs.filter { bot($0) != nil }
         guard !trimmed.isEmpty else { throw BotError.invalid("Give the group chat a name.") }
         guard members.count >= 2 else { throw BotError.invalid("Pick at least two bots for a group chat.") }
         guard members.count <= Self.maxGroupMembers else { throw BotError.invalid("A group chat can have up to \(Self.maxGroupMembers) bots.") }
         let group = GroupChat(name: String(trimmed.prefix(Self.maxNameLength)), memberIDs: members, replyMode: replyMode,
-                              thinkTogether: thinkTogether)
+                              replyStyle: replyStyle)
         groups.append(group)
         try storage.saveGroups(groups)
         selectGroup(group.id)
@@ -505,7 +505,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func updateGroup(id: UUID, name: String, memberIDs: [UUID], replyMode: GroupReplyMode? = nil,
-                            thinkTogether: Bool? = nil) throws {
+                            replyStyle: GroupReplyStyle? = nil) throws {
         guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = memberIDs.filter { bot($0) != nil }
@@ -514,7 +514,7 @@ public final class AppModel: ObservableObject {
         groups[i].name = String(trimmed.prefix(Self.maxNameLength))
         groups[i].memberIDs = members
         if let replyMode { groups[i].replyMode = replyMode }
-        if let thinkTogether { groups[i].thinkTogether = thinkTogether }
+        if let replyStyle { groups[i].replyStyle = replyStyle }
         try storage.saveGroups(groups)
         groupChats[id]?.update(groups[i])
     }
@@ -648,6 +648,14 @@ public final class AppModel: ObservableObject {
         settings = next
     }
 
+    /// Turns "Bots can ping each other" on or off for every group chat. Takes effect from the next reply.
+    public func setBotsCanPing(_ on: Bool) throws {
+        var next = settings
+        next.botsCanPing = on
+        try storage.saveSettings(next)
+        settings = next
+    }
+
     /// Turns the global quick launcher hotkey on or off.
     public func setQuickLauncherEnabled(_ on: Bool) throws {
         var next = settings
@@ -757,6 +765,7 @@ extension AppModel: GroupHost {
     public var groupModel: String { settings.model }
     public var groupThinkingLevel: ThinkingLevel { settings.thinkingLevel }
     public var groupSmartReplies: Bool { settings.smartGroupReplies }
+    public var groupBotsCanPing: Bool { settings.botsCanPing }
     public var groupUsage: UsageMeter { usage }
     public func groupProvider() -> ChatProvider { makeProvider(settings, secrets) }
     public func groupMemoryNotes(for botID: UUID) -> [MemoryNote] { memory(for: botID)?.notes ?? [] }

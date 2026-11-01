@@ -244,7 +244,7 @@ struct GroupEditorSheet: View {
     @State private var name = ""
     @State private var picked: Set<UUID> = []
     @State private var replyMode: GroupReplyMode = .relevant
-    @State private var thinkTogether = true
+    @State private var replyStyle: GroupReplyStyle = .thinkThenTalk
     @State private var error: String?
     @State private var confirmingDelete = false
 
@@ -304,13 +304,16 @@ struct GroupEditorSheet: View {
                      : "Every bot answers each message.")
                     .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Toggle("Think at the same time", isOn: $thinkTogether)
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(.system(size: 12.5))
-                    .padding(.top, 4)
-                Text(thinkTogether
-                     ? "When several bots answer, they write at once, each with its own take."
-                     : "Bots answer one after another and see the earlier replies.")
+                Text("Reply style").font(.system(size: 12.5)).padding(.top, 4)
+                Picker("Reply style", selection: $replyStyle) {
+                    Text("Think first, then take turns").tag(GroupReplyStyle.thinkThenTalk)
+                    Text("All at once").tag(GroupReplyStyle.allAtOnce)
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                Text(replyStyle == .thinkThenTalk
+                     ? "When several bots could answer, each plans quietly first. Then the ones with something to add speak one at a time, building on earlier replies or staying quiet."
+                     : "When several bots answer, they all write at once, each with its own take.")
                     .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -345,7 +348,7 @@ struct GroupEditorSheet: View {
                 name = g.name
                 picked = Set(g.memberIDs)
                 replyMode = g.replyMode
-                thinkTogether = g.thinkTogether
+                replyStyle = g.replyStyle
             }
         }
     }
@@ -353,9 +356,9 @@ struct GroupEditorSheet: View {
     private func save() {
         let ordered = model.bots.map(\.id).filter(picked.contains)
         do {
-            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered, replyMode: replyMode, thinkTogether: thinkTogether) }
+            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered, replyMode: replyMode, replyStyle: replyStyle) }
             else {
-                try model.createGroup(name: name, memberIDs: ordered, replyMode: replyMode, thinkTogether: thinkTogether)
+                try model.createGroup(name: name, memberIDs: ordered, replyMode: replyMode, replyStyle: replyStyle)
             }
             dismiss()
         } catch {

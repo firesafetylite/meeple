@@ -28,9 +28,13 @@ public struct ChatRequest: Sendable {
     public var tools: [ToolDefinition]
     /// OpenAI-style `reasoning_effort` ("low", "medium", "high"); nil sends nothing.
     public var reasoningEffort: String?
+    /// Most tokens the reply may use (`max_tokens`); nil sends nothing.
+    public var maxTokens: Int?
 
-    public init(messages: [ChatMessage], model: String, tools: [ToolDefinition] = [], reasoningEffort: String? = nil) {
+    public init(messages: [ChatMessage], model: String, tools: [ToolDefinition] = [], reasoningEffort: String? = nil,
+                maxTokens: Int? = nil) {
         self.reasoningEffort = reasoningEffort
+        self.maxTokens = maxTokens
         self.messages = messages
         self.model = model
         self.tools = tools
@@ -111,6 +115,7 @@ public struct OpenAICompatibleProvider: ChatProvider {
         ]
         if !chat.tools.isEmpty { body["tools"] = .array(chat.tools.map(Self.wireTool)) }
         if let effort = chat.reasoningEffort { body["reasoning_effort"] = .string(effort) }
+        if let maxTokens = chat.maxTokens { body["max_tokens"] = .number(Double(maxTokens)) }
         request.httpBody = try JSONEncoder().encode(JSONValue.object(body))
         return request
     }
