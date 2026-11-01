@@ -70,7 +70,7 @@ struct GroupChatView: View {
                     if chat.messages.isEmpty {
                         VStack(spacing: 6) {
                             Text("Say something to the group").font(.system(size: 14, weight: .semibold))
-                            Text("Every bot answers in turn and can reply to each other. Write @Name to talk to just one bot.")
+                            Text("Name a bot to talk to just that one, or say \"everyone\" to hear from all.")
                                 .multilineTextAlignment(.center)
                                 .foregroundStyle(MeepleTheme.muted)
                         }
@@ -81,7 +81,7 @@ struct GroupChatView: View {
                         let prev = index > 0 ? chat.messages[index - 1] : nil
                         let sameSender = prev?.senderBotID == message.senderBotID && prev?.isError == message.isError
                         GroupMessageRow(message: message, bot: bot(message.senderBotID), showSender: !sameSender, imagesFolder: chat.imagesFolder,
-                                        isTyping: message.senderBotID.map { chat.typing.contains($0) } ?? false,
+                                        isTyping: chat.liveMessageIDs.contains(message.id),
                                         quotedBot: bot(message.replyTo?.botID),
                                         mentionNames: model.bots.map(\.name),
                                         onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
@@ -89,7 +89,7 @@ struct GroupChatView: View {
                             .padding(.top, index == 0 ? 0 : (sameSender ? 3 : 12))
                             .id(message.id)
                     }
-                    ForEach(chat.typing.filter { id in !chat.messages.contains { $0.senderBotID == id && $0.id == chat.messages.last?.id } }, id: \.self) { id in
+                    ForEach(chat.typing.filter { id in !chat.messages.contains { $0.senderBotID == id && chat.liveMessageIDs.contains($0.id) } }, id: \.self) { id in
                         if let b = bot(id) {
                             HStack(spacing: 8) {
                                 BotAvatar(bot: b, size: 24, awake: true)
@@ -244,6 +244,7 @@ struct GroupEditorSheet: View {
     @State private var name = ""
     @State private var picked: Set<UUID> = []
     @State private var replyMode: GroupReplyMode = .relevant
+    @State private var thinkTogether = true
     @State private var error: String?
     @State private var confirmingDelete = false
 
@@ -295,9 +296,21 @@ struct GroupEditorSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Text(replyMode == .relevant
+                .disabled(!model.settings.smartGroupReplies)
+                Text(!model.settings.smartGroupReplies
+                     ? "Smart group replies is off in Settings, so every bot answers each message."
+                     : replyMode == .relevant
                      ? "The bot you name, or the one the message is for, answers. Say \"everyone\" to hear from all."
-                     : "Every bot answers each message in turn.")
+                     : "Every bot answers each message.")
+                    .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Toggle("Think at the same time", isOn: $thinkTogether)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .font(.system(size: 12.5))
+                    .padding(.top, 4)
+                Text(thinkTogether
+                     ? "When several bots answer, they write at once, each with its own take."
+                     : "Bots answer one after another and see the earlier replies.")
                     .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -332,6 +345,7 @@ struct GroupEditorSheet: View {
                 name = g.name
                 picked = Set(g.memberIDs)
                 replyMode = g.replyMode
+                thinkTogether = g.thinkTogether
             }
         }
     }
@@ -339,9 +353,9 @@ struct GroupEditorSheet: View {
     private func save() {
         let ordered = model.bots.map(\.id).filter(picked.contains)
         do {
-            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered, replyMode: replyMode) }
+            if let id = editingID { try model.updateGroup(id: id, name: name, memberIDs: ordered, replyMode: replyMode, thinkTogether: thinkTogether) }
             else {
-                try model.createGroup(name: name, memberIDs: ordered, replyMode: replyMode)
+                try model.createGroup(name: name, memberIDs: ordered, replyMode: replyMode, thinkTogether: thinkTogether)
             }
             dismiss()
         } catch {

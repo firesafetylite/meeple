@@ -122,13 +122,6 @@ final class GroupTurnRuleTests: XCTestCase {
         XCTAssertFalse(GroupTurns.isDuplicate(a, of: []))
     }
 
-    func testBotPostPlanOnlyNamedAndCapped() {
-        let p = GroupTurns.planForBotPost(named: [ben], mode: .relevant)
-        XCTAssertEqual(p.queue, [ben.id])
-        XCTAssertEqual(p.cap, GroupTurns.defaultCap)
-        XCTAssertTrue(GroupTurns.planForBotPost(named: [], mode: .relevant).queue.isEmpty)
-    }
-
     func testOldGroupsLoadAsRelevantMode() throws {
         let json = #"{"id":"11111111-1111-1111-1111-111111111111","name":"Crew","memberIDs":[],"createdAt":0}"#
         let g = try JSONDecoder().decode(GroupChat.self, from: Data(json.utf8))
@@ -144,13 +137,13 @@ final class SmartGroupChatTests: XCTestCase {
     override func setUp() async throws { root = try makeTempRoot() }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
-    func trio(_ p: GroupScriptProvider, mode: GroupReplyMode = .relevant) throws -> (AppModel, GroupChat, GroupChatViewModel) {
+    func trio(_ p: GroupScriptProvider, mode: GroupReplyMode = .relevant, together: Bool = true) throws -> (AppModel, GroupChat, GroupChatViewModel) {
         let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
         apps.append(app)
         let a = try app.createBot(name: "Ann", job: "Plans.")
         let b = try app.createBot(name: "Ben", job: "Writes.")
         let c = try app.createBot(name: "Cy", job: "Checks.")
-        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode)
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode, thinkTogether: together)
         return (app, g, app.groupChat(for: g.id)!)
     }
     func botNames(_ chat: GroupChatViewModel) -> [String] { chat.messages.filter { $0.senderBotID != nil }.map(\.senderName) }
@@ -225,16 +218,16 @@ final class SmartGroupChatTests: XCTestCase {
         let (_, _, chat) = try trio(p)
         chat.send(text: "@Ann go")
         await chat.waitUntilIdle()
-        XCTAssertEqual(botNames(chat), ["Ann", "Ben"])
-        XCTAssertEqual(p.requests.count, GroupTurns.defaultCap)
-        XCTAssertFalse(chat.messages.last!.isError, "no 'paused after N replies' note in smart mode")
+        XCTAssertEqual(botNames(chat), ["Ann"], "a bot's @mention never makes another bot reply")
+        XCTAssertEqual(p.requests.count, 1)
+        XCTAssertEqual(chat.messages.last?.text, "Ben ping", "the @ is dropped from a bot's reply")
     }
 
     func testDuplicateReplyIsDropped() async throws {
         let p = GroupScriptProvider { name, _ in
             name == "Cy" ? "A fresh angle from Cy about museums." : "Not tokens, think of footsteps: the more you take the more you leave."
         }
-        let (app, g, chat) = try trio(p)
+        let (app, g, chat) = try trio(p, together: false)
         chat.send(text: "all of you: tokens?")
         await chat.waitUntilIdle()
         XCTAssertEqual(botNames(chat), ["Ann", "Cy"])

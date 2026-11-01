@@ -41,18 +41,18 @@ final class GroupChatTests: XCTestCase {
         return app
     }
 
-    func trio(_ app: AppModel, mode: GroupReplyMode = .relevant) throws -> (GroupChat, GroupChatViewModel) {
+    func trio(_ app: AppModel, mode: GroupReplyMode = .relevant, together: Bool = true) throws -> (GroupChat, GroupChatViewModel) {
         let a = try app.createBot(name: "Ann", job: "Plans.")
         let b = try app.createBot(name: "Ben", job: "Writes.")
         let c = try app.createBot(name: "Cy", job: "Checks.")
-        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode)
+        let g = try app.createGroup(name: "Crew", memberIDs: [a.id, b.id, c.id], replyMode: mode, thinkTogether: together)
         return (g, app.groupChat(for: g.id)!)
     }
 
-    func testEveryBotAnswersTheUserInOrderAndSeesTheOthers() async throws {
+    func testOneAfterAnotherEveryBotAnswersInOrderAndSeesTheOthers() async throws {
         let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
         let app = makeApp(p)
-        let (_, chat) = try trio(app, mode: .everyone)
+        let (_, chat) = try trio(app, mode: .everyone, together: false)
         chat.send(text: "hello all")
         await chat.waitUntilIdle()
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Ben", "Cy"])
@@ -83,21 +83,14 @@ final class GroupChatTests: XCTestCase {
         XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ben"])
     }
 
-    func testBotsReplyToEachOtherWhenOneNamesAnother() async throws {
-        let p = GroupScriptProvider { name, req in
-            let transcript = req.messages.dropFirst().map(\.content).joined(separator: "\n")
-            switch name {
-            case "Ann": return transcript.contains("Cy:") ? "PASS" : "Over to you @Cy, what do you think?"
-            case "Cy": return "Thanks @Ann, I agree."
-            default: return "PASS"
-            }
-        }
+    func testABotNamingAnotherNeverMakesItReply() async throws {
+        let p = GroupScriptProvider { name, _ in name == "Ann" ? "Over to you @Cy, what do you think?" : "Thanks @Ann, I agree." }
         let (_, chat) = try trio(makeApp(p))
         chat.send(text: "@Ann start")
         await chat.waitUntilIdle()
-        XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "Cy"])
-        XCTAssertEqual(chat.messages[1].text, "Over to you @Cy, what do you think?")
-        XCTAssertEqual(chat.messages[2].text, "Thanks @Ann, I agree.")
+        XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann"])
+        XCTAssertEqual(chat.messages[1].text, "Over to you Cy, what do you think?")
+        XCTAssertEqual(p.requests.count, 1)
     }
 
     func testPassIsNeverShownOrSaved() async throws {
@@ -110,15 +103,13 @@ final class GroupChatTests: XCTestCase {
         XCTAssertEqual(storage.loadGroupMessages(g.id).map(\.senderName), ["You", "Ann", "Cy"])
     }
 
-    func testTwoBotsPingingEachOtherStopAtTheTurnLimit() async throws {
+    func testEveryBotModeNoPingPong() async throws {
         let p = GroupScriptProvider { name, _ in name == "Ann" ? "@Ben ping" : (name == "Ben" ? "@Ann pong" : "PASS") }
         let (_, chat) = try trio(makeApp(p), mode: .everyone)
-        chat.maxBotTurns = 5
         chat.send(text: "@Ann go")
         await chat.waitUntilIdle()
-        XCTAssertEqual(chat.messages.filter { $0.senderBotID != nil }.count, 5)
-        XCTAssertTrue(chat.messages.last!.isError)
-        XCTAssertTrue(chat.messages.last!.text.contains("paused"))
+        XCTAssertEqual(chat.messages.filter { $0.senderBotID != nil }.map(\.senderName), ["Ann"])
+        XCTAssertEqual(p.requests.count, 1)
     }
 
     func testMessagesSurviveARestart() async throws {

@@ -318,13 +318,14 @@ final class PostToGroupTests: XCTestCase {
         XCTAssertEqual(app.storage.loadGroupMessages(g.id).count, 1)
     }
 
-    func testMentionedMemberAnswersInTheGroup() async throws {
+    func testMentionedMemberDoesNotAnswerABotPost() async throws {
         let (app, a, b, _, g) = try makeApp()
         let result = app.teamPost(from: a.id, toGroup: "Crew", text: "@Ben can you check this?")
-        XCTAssertTrue(result.contains("Ben"), result)
+        XCTAssertTrue(result.hasPrefix("Posted"), result)
         let vm = app.groupChat(for: g.id)!
         await vm.waitUntilIdle()
-        XCTAssertTrue(vm.messages.contains { $0.senderBotID == b.id && $0.text == "Hi from Ben" })
+        XCTAssertFalse(vm.messages.contains { $0.senderBotID == b.id }, "a bot's @mention never makes another bot reply")
+        XCTAssertEqual(vm.messages.count, 1)
     }
 
     func testNonMembersAndUnknownGroupsAreRefused() throws {

@@ -445,12 +445,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var quickLauncherEnabled: Bool
     /// "Max tool steps per reply" (one of `maxToolStepChoices`, 25 by default).
     public var maxToolSteps: Int
+    /// "Smart group replies": only the bot a message is for answers in group chats. On by default. When off,
+    /// every active bot answers every message (the old "Every bot" behavior) and each group's "Bots reply" is ignored.
+    public var smartGroupReplies: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
                 limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
                 commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false,
-                quickLauncherEnabled: Bool = true, maxToolSteps: Int = AppSettings.defaultMaxToolSteps) {
+                quickLauncherEnabled: Bool = true, maxToolSteps: Int = AppSettings.defaultMaxToolSteps,
+                smartGroupReplies: Bool = true) {
+        self.smartGroupReplies = smartGroupReplies
         self.maxToolSteps = AppSettings.clampToolSteps(maxToolSteps)
         self.quickLauncherEnabled = quickLauncherEnabled
         self.allowOutsideWorkspace = allowOutsideWorkspace
@@ -481,6 +486,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         allowOutsideWorkspace = try c.decodeIfPresent(Bool.self, forKey: .allowOutsideWorkspace) ?? false
         quickLauncherEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickLauncherEnabled) ?? true
         maxToolSteps = AppSettings.clampToolSteps(try c.decodeIfPresent(Int.self, forKey: .maxToolSteps) ?? AppSettings.defaultMaxToolSteps)
+        smartGroupReplies = try c.decodeIfPresent(Bool.self, forKey: .smartGroupReplies) ?? true
     }
 
     /// Keeps a hand-edited value sensible (1...100).

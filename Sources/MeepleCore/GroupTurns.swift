@@ -37,16 +37,71 @@ public enum GroupTurns {
 
     // MARK: Addressing
 
-    /// Bots named in `text`: by @Name, or by their plain name as a whole word, in order of appearance.
+    /// Bots named in `text`, in order of appearance: by @Name, their plain name as a whole word, the name run
+    /// together ("meeple1"), a short form ("m1", "bot 1"), a word only that bot's name has ("Ann" in "Ann Smith"),
+    /// or a bare number that only one bot's name ends with when it opens the message ("hi 1", "yo 2 and 3, ...").
     public static func addressed(in text: String, among bots: [Bot]) -> [Bot] {
         let lower = text.lowercased()
+        let tokens = bots.map { nameTokens($0.name) }
+        let lead = leadingWords(lower)
         var hits: [(Int, Bot)] = []
-        for bot in bots {
+        for (i, bot) in bots.enumerated() {
             let name = bot.name.trimmingCharacters(in: .whitespaces).lowercased()
-            guard !name.isEmpty, let at = wholeWordRange(of: name, in: lower) else { continue }
-            hits.append((lower.distance(from: lower.startIndex, to: at.lowerBound), bot))
+            guard !name.isEmpty else { continue }
+            var best: Int?
+            func consider(_ alias: String) {
+                guard !alias.isEmpty, let r = wholeWordRange(of: alias, in: lower) else { return }
+                let d = lower.distance(from: lower.startIndex, to: r.lowerBound)
+                best = min(best ?? d, d)
+            }
+            consider(name)
+            let own = tokens[i]
+            if own.count > 1 { consider(own.joined()) }
+            let unique = own.filter { t in tokens.enumerated().allSatisfy { $0.offset == i || !$0.element.contains(t) } }
+            for t in unique {
+                if t.allSatisfy(\.isNumber) {
+                    consider("bot \(t)")
+                    consider("bot\(t)")
+                    if own.count > 1, let f = own.first?.first { consider("\(f)\(t)") }
+                    if let hit = lead.first(where: { $0.word == t }) { best = min(best ?? hit.offset, hit.offset) }
+                } else if own.count > 1, t.count >= 3, !stopWords.contains(t) {
+                    consider(t)
+                }
+            }
+            if let best { hits.append((best, bot)) }
         }
         return hits.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    /// Lowercased words of a bot name.
+    static func nameTokens(_ name: String) -> [String] {
+        name.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
+    }
+
+    private static let openers: Set<String> = ["hi", "hey", "hello", "heya", "hiya", "yo", "sup", "ok", "okay", "so", "oh",
+        "and", "thanks", "thank", "ty", "dear", "morning", "evening", "good", "well", "now", "please", "pls", "bot", "meeple"]
+
+    /// The words that open a message, with their offsets: greetings are skipped, then the run of numbers joined by
+    /// "and"/"&"/commas ("hey 1 and 3, ..." gives 1 and 3). Only these numbers can address a bot by number.
+    static func leadingWords(_ lower: String) -> [(word: String, offset: Int)] {
+        var words: [(String, Int)] = []
+        var current = ""
+        var start = 0
+        for (i, ch) in lower.enumerated() {
+            if ch.isLetter || ch.isNumber { if current.isEmpty { start = i }; current.append(ch) }
+            else if !current.isEmpty { words.append((current, start)); current = "" }
+        }
+        if !current.isEmpty { words.append((current, start)) }
+        var out: [(word: String, offset: Int)] = []
+        var k = 0
+        while k < words.count, openers.contains(words[k].0) { k += 1 }
+        while k < words.count {
+            let w = words[k].0
+            if w.allSatisfy(\.isNumber) { out.append((w, words[k].1)) }
+            else if w != "and" { break }
+            k += 1
+        }
+        return out
     }
 
     static func wholeWordRange(of needle: String, in hay: String) -> Range<String.Index>? {
@@ -63,30 +118,45 @@ public enum GroupTurns {
     private static func isWordChar(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" }
 
     private static let everyonePhrases = ["everyone", "everybody", "all of you", "each of you", "you all", "y'all", "yall",
-                                          "round table", "roundtable", "both of you", "@all", "@everyone", "every bot", "all bots"]
+                                          "round table", "roundtable", "both of you", "@all", "@everyone", "every bot", "all bots",
+                                          "all of u", "you guys", "you lot", "all you guys", "every one of you"]
+    private static let countWords = "(\\d+|two|three|four|five|six|seven|eight)"
+    private static let everyonePatterns = ["\\ball \(countWords) of (you|u)\\b", "\\b(you|u) (two|three|four|five|six|seven|eight)\\b",
+                                           "\\bthe \(countWords) of (you|u)\\b", "\\ball \(countWords) (bots|meeples)\\b"]
+    /// Words that address the whole room ("guys", "crew"), but only in a real message, not a two-word "so guys".
+    private static let groupNouns = ["guys", "crew", "folks", "gang", "squad"]
 
-    /// The user is asking every bot ("everyone", "all of you", "each of you", "round table", ...).
-    public static func asksEveryone(_ text: String) -> Bool {
+    /// The user is asking every bot ("everyone", "all of you", "all 3 of you", "you three", "both of you", ...).
+    /// "guys", "crew", "team" or the group's own name count only in a message longer than three words or with a "?".
+    public static func asksEveryone(_ text: String, groupName: String? = nil) -> Bool {
         let lower = text.lowercased()
-        return everyonePhrases.contains { phrase in
+        if everyonePhrases.contains(where: { phrase in
             phrase.hasPrefix("@") ? lower.contains(phrase) : wholeWordRange(of: phrase, in: lower) != nil
-        }
+        }) { return true }
+        if everyonePatterns.contains(where: { lower.range(of: $0, options: .regularExpression) != nil }) { return true }
+        var nouns = groupNouns
+        if let g = groupName?.trimmingCharacters(in: .whitespaces).lowercased(), g.count >= 3 { nouns.append(g) }
+        guard nouns.contains(where: { wholeWordRange(of: $0, in: lower) != nil }) else { return false }
+        let wordCount = lower.split { !($0.isLetter || $0.isNumber) }.count
+        return wordCount > 3 || lower.contains("?")
     }
 
     // MARK: Picking who answers
 
     /// The plan for a message from the user. `history` is the chat before this message; paused bots never answer.
+    /// Bots' own @mentions never pick anyone: only the user's message decides who answers.
     public static func planForUser(text: String, replyToBotID: UUID?, members: [Bot], history: [GroupMessage],
-                                   mode: GroupReplyMode) -> GroupTurnPlan {
+                                   mode: GroupReplyMode, groupName: String? = nil) -> GroupTurnPlan {
         let active = members.filter { !$0.paused }
         guard !active.isEmpty else { return GroupTurnPlan(queue: [], mustAnswer: [], cap: 0, smart: mode == .relevant) }
         let mentioned = Mentions.mentioned(in: text, among: members)
         if mode == .everyone {
-            let queue = mentioned.isEmpty ? members : mentioned
+            let named = mentioned.isEmpty && !asksEveryone(text, groupName: groupName) ? addressed(in: text, among: members) : mentioned
+            let queue = named.isEmpty ? members : named
             let ids = queue.filter { !$0.paused }.map(\.id)
             return GroupTurnPlan(queue: ids, mustAnswer: [], cap: 8, smart: false)
         }
-        if asksEveryone(text) && mentioned.isEmpty {
+        if asksEveryone(text, groupName: groupName) && mentioned.isEmpty {
             let ids = active.map(\.id)
             let fallback = pickResponder(text: text, replyToBotID: replyToBotID, active: active, history: history)
             return GroupTurnPlan(queue: ids, mustAnswer: [], cap: ids.count, smart: true, fallback: fallback)
@@ -100,11 +170,10 @@ public enum GroupTurns {
         return GroupTurnPlan(queue: [one], mustAnswer: [one], cap: defaultCap, smart: true)
     }
 
-    /// The plan when a bot posts on its own (post_to_group): only the bots it names answer.
-    public static func planForBotPost(named: [Bot], mode: GroupReplyMode) -> GroupTurnPlan {
-        let ids = named.filter { !$0.paused }.map(\.id)
-        if mode == .everyone { return GroupTurnPlan(queue: ids, mustAnswer: [], cap: 8, smart: false) }
-        return GroupTurnPlan(queue: ids, mustAnswer: ids, cap: max(defaultCap, ids.count), smart: true)
+    /// "Smart group replies" is off: every active bot answers, in member order, whatever the message says.
+    public static func planForEveryBot(members: [Bot]) -> GroupTurnPlan {
+        let ids = members.filter { !$0.paused }.map(\.id)
+        return GroupTurnPlan(queue: ids, mustAnswer: [], cap: max(8, ids.count), smart: false)
     }
 
     /// One bot for a message addressed to nobody:

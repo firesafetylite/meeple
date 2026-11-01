@@ -148,6 +148,17 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section("Group chats") {
+                Toggle("Smart group replies", isOn: Binding(
+                    get: { model.settings.smartGroupReplies },
+                    set: { on in
+                        do { try model.setSmartGroupReplies(on) } catch { status = error.localizedDescription }
+                    }))
+                Text(model.settings.smartGroupReplies
+                     ? "Only the bot a message is for answers, unless you name several bots or ask everyone. Each group's \"Bots reply\" setting applies."
+                     : "Every bot answers every message in all group chats. Each group's \"Bots reply\" setting is ignored.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Quick launcher") {
                 Toggle("Open the quick launcher with \(QuickLauncher.hotKeyText)", isOn: Binding(
                     get: { model.settings.quickLauncherEnabled },
