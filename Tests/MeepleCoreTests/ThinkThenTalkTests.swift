@@ -377,3 +377,135 @@ final class ThinkThenTalkTests: XCTestCase {
         XCTAssertTrue(old.botsCanPing)
     }
 }
+
+/// Settings > Group chats > "Think before replying".
+@MainActor
+final class ThinkBeforeReplyingTests: XCTestCase {
+    var root: URL!
+    var apps: [AppModel] = []
+    override func setUp() async throws { root = try makeTempRoot() }
+    override func tearDown() async throws { apps = []; try? FileManager.default.removeItem(at: root) }
+
+    nonisolated static let topics = ["Ann": "pasta carbonara", "Ben": "grilled salmon", "Cy": "spicy tacos", "Dee": "mushroom risotto"]
+
+    func make(_ p: ChatProvider, names: [String] = ["Ann", "Ben", "Cy"], mode: GroupReplyMode = .relevant,
+              think: Bool = false) throws -> (AppModel, GroupChatViewModel) {
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        apps.append(app)
+        let ids = try names.map { try app.createBot(name: $0, job: "Helps.").id }
+        let g = try app.createGroup(name: "Crew", memberIDs: ids, replyMode: mode)
+        try app.setThinkBeforeReplying(think)
+        return (app, app.groupChat(for: g.id)!)
+    }
+
+    func bots(_ chat: GroupChatViewModel) -> [String] { chat.messages.filter { $0.senderBotID != nil && !$0.isError }.map(\.senderName) }
+
+    func testSettingIsOnByDefaultAndRoundTrips() throws {
+        let p = PhaseProvider { _, _, _ in "x" }
+        let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        XCTAssertTrue(app.settings.thinkBeforeReplying)
+        XCTAssertTrue(app.groupThinkFirst)
+        try app.setThinkBeforeReplying(false)
+        XCTAssertFalse(app.groupThinkFirst)
+        let again = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
+        XCTAssertFalse(again.settings.thinkBeforeReplying, "saved and loaded again")
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"model":"grok-4"}"#.utf8))
+        XCTAssertTrue(old.thinkBeforeReplying, "settings saved before the switch existed load as on")
+    }
+
+    func testOffMakesNoPlanningCallsAndBotsStillTakeTurns() async throws {
+        let p = PhaseProvider(openAll: false) { name, _, _ in "Try \(Self.topics[name]!) tonight." }
+        let (_, chat) = try make(p)
+        chat.send(text: "Ann and Ben, dinner ideas?")
+        let end = Date().addingTimeInterval(5)
+        while p.starts.isEmpty && Date() < end { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(p.starts, ["talk:Ann"], "one at a time, no planning")
+        p.openGate("*")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.plans, [])
+        XCTAssertEqual(p.starts, ["talk:Ann", "talk:Ben"])
+        XCTAssertEqual(p.maxRunning, 1)
+        XCTAssertEqual(bots(chat), ["Ann", "Ben"])
+        let ben = p.requests("talk:Ben")[0]
+        XCTAssertTrue(ben.messages.map(\.content).contains("Ann: Try pasta carbonara tonight."))
+        XCTAssertTrue(ben.messages[0].content.contains("one at a time"))
+        XCTAssertFalse(ben.messages[0].content.contains("planned privately"))
+    }
+
+    func testOffStillPicksSensibly() async throws {
+        let p = PhaseProvider { name, _, _ in "Have \(Self.topics[name]!)." }
+        let (_, chat) = try make(p, names: ["Ann", "Ben", "Cy", "Dee"])
+        chat.send(text: "Cy, dinner?")                      // single, named
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.starts, ["talk:Cy"])
+        chat.send(text: "what does everyone think about dinner?")   // everyone => all
+        await chat.waitUntilIdle()
+        XCTAssertEqual(Array(p.talks.dropFirst()), ["Ann", "Ben", "Cy", "Dee"])
+        XCTAssertEqual(p.plans, [])
+    }
+
+    func testOffKeepsTheCapAndTheFillerAndDuplicateGuards() async throws {
+        let p = PhaseProvider { name, _, _ in
+            switch name {
+            case "Ann": return "Pasta carbonara is quick and cheap tonight."
+            case "Ben": return "Pasta carbonara is quick and cheap tonight!"
+            case "Cy": return "That one's Ann's — leaving it to her."
+            default: return "[PASS]"
+            }
+        }
+        let (_, chat) = try make(p, names: ["Ann", "Ben", "Cy", "Dee"], mode: .everyone)
+        chat.send(text: "what should I cook tonight")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks, ["Ann", "Ben"], "at most two speak")
+        XCTAssertEqual(bots(chat), ["Ann"], "the repeat is dropped")
+        chat.send(text: "hi")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks.count, 3, "small talk: one bot")
+        XCTAssertEqual(p.plans, [])
+    }
+
+    func testOffWhenEveryoneMightPassStillGetsAnAnswerAndMetaIsDropped() async throws {
+        let p = PhaseProvider { name, _, _ in name == "Ann" ? "Still here... want a fifth fact or a different topic?" : "[PASS]" }
+        let (_, chat) = try make(p, names: ["Ann", "Ben"], mode: .everyone)
+        chat.send(text: "random fact please")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.plans, [])
+        XCTAssertEqual(bots(chat), [], "filler and passes post nothing")
+        XCTAssertEqual(p.talks.count, 3, "two turns, then one fallback try")
+    }
+
+    func testOffWithSmartRepliesOffAndPings() async throws {
+        let p = PhaseProvider { name, _, _ in name == "Ann" ? "Done. @Cy can you check the numbers?" : "Checked, \(name) agrees." }
+        let (app, chat) = try make(p)
+        chat.send(text: "Ann, total it")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.talks, ["Ann", "Cy"], "pings still work")
+        try app.setSmartGroupReplies(false)
+        chat.send(text: "thoughts on lunch?")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(Array(p.talks.dropFirst(2).prefix(3)), ["Ann", "Ben", "Cy"], "every active bot, in turn")
+        XCTAssertEqual(p.plans, [])
+    }
+
+    func testAllAtOnceNeverPlansEitherWay() async throws {
+        let p = PhaseProvider { name, _, _ in "Have \(Self.topics[name]!)." }
+        let (app, chat) = try make(p, think: true)
+        try app.updateGroup(id: chat.group.id, name: "Crew", memberIDs: chat.group.memberIDs, replyStyle: .allAtOnce)
+        chat.send(text: "Ann and Ben, dinner?")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(p.plans, [])
+        XCTAssertEqual(bots(chat), ["Ann", "Ben"])
+    }
+
+    func testOnStillPlans() async throws {
+        let p = PhaseProvider { name, isPlan, _ in
+            isPlan ? #"{"reply": true, "angle": "\#(Self.topics[name]!)"}"# : "Have \(Self.topics[name]!)."
+        }
+        let (_, chat) = try make(p, think: true)
+        chat.send(text: "Ann and Ben, dinner?")
+        await chat.waitUntilIdle()
+        XCTAssertEqual(Set(p.plans), ["plan:Ann", "plan:Ben"])
+        XCTAssertEqual(p.talks, ["Ann", "Ben"])
+    }
+}

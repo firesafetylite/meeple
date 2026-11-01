@@ -311,7 +311,9 @@ struct GroupEditorSheet: View {
                 }
                 .labelsHidden()
                 .controlSize(.small)
-                Text(replyStyle == .thinkThenTalk
+                Text(replyStyle == .thinkThenTalk && !model.settings.thinkBeforeReplying
+                     ? "\"Think before replying\" is off in Settings, so bots skip planning and just take turns, building on earlier replies or staying quiet."
+                     : replyStyle == .thinkThenTalk
                      ? "When several bots could answer, each plans quietly first. Then the ones with something to add speak one at a time, building on earlier replies or staying quiet."
                      : "When several bots answer, they all write at once, each with its own take.")
                     .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)

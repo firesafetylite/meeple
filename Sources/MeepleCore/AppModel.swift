@@ -648,6 +648,14 @@ public final class AppModel: ObservableObject {
         settings = next
     }
 
+    /// Turns "Think before replying" on or off for every group chat. Off saves the private planning calls.
+    public func setThinkBeforeReplying(_ on: Bool) throws {
+        var next = settings
+        next.thinkBeforeReplying = on
+        try storage.saveSettings(next)
+        settings = next
+    }
+
     /// Turns "Bots can ping each other" on or off for every group chat. Takes effect from the next reply.
     public func setBotsCanPing(_ on: Bool) throws {
         var next = settings
@@ -766,6 +774,7 @@ extension AppModel: GroupHost {
     public var groupThinkingLevel: ThinkingLevel { settings.thinkingLevel }
     public var groupSmartReplies: Bool { settings.smartGroupReplies }
     public var groupBotsCanPing: Bool { settings.botsCanPing }
+    public var groupThinkFirst: Bool { settings.thinkBeforeReplying }
     public var groupUsage: UsageMeter { usage }
     public func groupProvider() -> ChatProvider { makeProvider(settings, secrets) }
     public func groupMemoryNotes(for botID: UUID) -> [MemoryNote] { memory(for: botID)?.notes ?? [] }

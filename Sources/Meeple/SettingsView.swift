@@ -158,6 +158,13 @@ struct SettingsView: View {
                      ? "Only the bot a message is for answers, unless you name several bots or ask everyone. Each group's \"Bots reply\" setting applies."
                      : "Every bot answers every message in all group chats. Each group's \"Bots reply\" setting is ignored.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Think before replying", isOn: Binding(
+                    get: { model.settings.thinkBeforeReplying },
+                    set: { on in
+                        do { try model.setThinkBeforeReplying(on) } catch { status = error.localizedDescription }
+                    }))
+                Text("Bots privately plan before talking. Turn off to save tokens.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Bots can ping each other", isOn: Binding(
                     get: { model.settings.botsCanPing },
                     set: { on in

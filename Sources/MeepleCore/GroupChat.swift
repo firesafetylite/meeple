@@ -158,6 +158,8 @@ public protocol GroupHost: AnyObject {
     var groupSmartReplies: Bool { get }
     /// The app-wide "Bots can ping each other" setting: a bot's @mention gives the named bot one turn to answer.
     var groupBotsCanPing: Bool { get }
+    /// The app-wide "Think before replying" setting: when several bots may answer, they plan privately first.
+    var groupThinkFirst: Bool { get }
 }
 
 extension GroupHost {
@@ -170,6 +172,7 @@ extension GroupHost {
     public func groupBotIsBusy(_ botID: UUID, outside groupID: UUID) -> Bool { false }
     public var groupSmartReplies: Bool { true }
     public var groupBotsCanPing: Bool { true }
+    public var groupThinkFirst: Bool { true }
 }
 
 /// One group chat that is open or running. The user writes; by default only the bot the message is for answers
@@ -367,8 +370,12 @@ public final class GroupChatViewModel: ObservableObject {
             stopped = blockReason() != nil
         } else if thinkFirst {
             if let reason = blockReason() { fail(reason); return ([], true) }
-            let context = messages
-            let thoughts = await think(queue, plan: plan, context: context)
+            // "Think before replying" off (Settings): no planning calls. Every candidate counts as wanting to reply,
+            // in the order the turn rules chose, and the talk phase below decides the rest.
+            let planned = host?.groupThinkFirst != false
+            let thoughts = planned
+                ? await think(queue, plan: plan, context: messages)
+                : queue.filter { !$0.paused }.map { BotThought(botID: $0.id, reply: true) }
             if Task.isCancelled { return ([], true) }
             // At most `defaultCap` speak unless the user asked everyone (or Smart group replies is off), and small talk
             // gets one brief reply, however many bots wanted to say hi. Bots the user named always get their turn.
@@ -376,7 +383,11 @@ public final class GroupChatViewModel: ObservableObject {
             let askedAll = GroupTurns.asksEveryone(text, groupName: group.name)
             let smallTalk = switchOn && !askedAll && GroupTurns.isSmallTalk(text, members: members, groupName: group.name)
             let talkCap = smallTalk ? 1 : (switchOn && !askedAll ? min(cap, GroupTurns.defaultCap) : cap)
-            let order = GroupTurns.speakers(thoughts: thoughts, mustAnswer: plan.mustAnswer, cap: talkCap)
+            var order = GroupTurns.speakers(thoughts: thoughts, mustAnswer: plan.mustAnswer, cap: talkCap)
+            // Without plans, small talk goes to the best-fit bot rather than simply the first one.
+            if !planned, smallTalk, plan.mustAnswer.isEmpty, let best = plan.fallback, queue.contains(where: { $0.id == best }) {
+                order = [best]
+            }
             for id in order {
                 if Task.isCancelled { stopped = true; break }
                 if let reason = blockReason() { fail(reason); stopped = true; break }
@@ -384,7 +395,8 @@ public final class GroupChatViewModel: ObservableObject {
                 if smallTalk && !posted.isEmpty { break }
                 let thought = thoughts.first { $0.botID == id }
                 if let m = await respond(as: bot, smart: true, mustAnswer: plan.mustAnswer.contains(id),
-                                         thought: thought ?? BotThought(botID: id, reply: true), takingTurns: true) {
+                                         thought: planned ? (thought ?? BotThought(botID: id, reply: true)) : nil,
+                                         takingTurns: true) {
                     posted.append(m)
                 }
             }
@@ -637,7 +649,9 @@ public final class GroupChatViewModel: ObservableObject {
             if let t = thought, !(t.angle.isEmpty && t.draft.isEmpty) {
                 plan += ": " + [t.angle.isEmpty ? nil : "what you'd add: \(t.angle)", t.draft.isEmpty ? nil : "gist: \(t.draft)"].compactMap { $0 }.joined(separator: "; ")
             }
-            system += "\n\n\(plan). Other bots planned at the same time and now speak one at a time; any replies already posted for the user's latest message are in the conversation above. Adjust to them: skip points already made, build on them instead of repeating them, or reply with exactly \(GroupTurns.passMarker) if nothing is left to add. Repeats and filler are dropped."
+            plan += ". Other bots planned at the same time and now"
+            if thought == nil { plan = "Several bots may answer this message. They" }
+            system += "\n\n\(plan) speak one at a time; any replies already posted for the user's latest message are in the conversation above. Adjust to them: skip points already made, build on them instead of repeating them, or reply with exactly \(GroupTurns.passMarker) if nothing is left to add. Repeats and filler are dropped."
         }
         if pingedBy != nil {
         } else if mustAnswer {

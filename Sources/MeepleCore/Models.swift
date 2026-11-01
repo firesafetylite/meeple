@@ -451,13 +451,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// "Bots can ping each other": a bot's @mention of another group member gives that bot one turn to answer
     /// (within small caps). On by default.
     public var botsCanPing: Bool
+    /// "Think before replying": when several bots may answer a group message, each plans privately (a small extra
+    /// request) before they take turns. Off skips planning to save tokens. On by default.
+    public var thinkBeforeReplying: Bool
 
     public init(selectedBotID: UUID? = nil, model: String = AppSettings.defaultModel,
                 baseURL: String = AppSettings.defaultBaseURL, schemaVersion: Int = 1,
                 limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
                 commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false,
                 quickLauncherEnabled: Bool = true, maxToolSteps: Int = AppSettings.defaultMaxToolSteps,
-                smartGroupReplies: Bool = true, botsCanPing: Bool = true) {
+                smartGroupReplies: Bool = true, botsCanPing: Bool = true,
+                thinkBeforeReplying: Bool = true) {
+        self.thinkBeforeReplying = thinkBeforeReplying
         self.smartGroupReplies = smartGroupReplies
         self.botsCanPing = botsCanPing
         self.maxToolSteps = AppSettings.clampToolSteps(maxToolSteps)
@@ -492,6 +497,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         maxToolSteps = AppSettings.clampToolSteps(try c.decodeIfPresent(Int.self, forKey: .maxToolSteps) ?? AppSettings.defaultMaxToolSteps)
         smartGroupReplies = try c.decodeIfPresent(Bool.self, forKey: .smartGroupReplies) ?? true
         botsCanPing = try c.decodeIfPresent(Bool.self, forKey: .botsCanPing) ?? true
+        thinkBeforeReplying = try c.decodeIfPresent(Bool.self, forKey: .thinkBeforeReplying) ?? true
     }
 
     /// Keeps a hand-edited value sensible (1...100).
