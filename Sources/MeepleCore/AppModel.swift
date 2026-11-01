@@ -65,7 +65,8 @@ public final class AppModel: ObservableObject {
     private var memories: [UUID: BotMemory] = [:]
     /// Used for new chats; tests shorten these.
     public var approvalTimeout: Duration = .seconds(120)
-    public var maxToolRounds = 5
+    /// Tool steps one reply may use (Settings → "Max tool steps per reply").
+    public var maxToolRounds: Int { settings.maxToolSteps }
     /// Bot-to-bot messages go only through this router.
     public let router: TeamRouter
     /// Today's model requests and estimated tokens, shared by every chat and the router.
@@ -598,6 +599,15 @@ public final class AppModel: ObservableObject {
             vm.thinkingLevel = next.thinkingLevel
             vm.provider = makeProvider(next, secrets)
         }
+    }
+
+    /// "Max tool steps per reply". Applies to every open chat from its next tool step check.
+    public func setMaxToolSteps(_ steps: Int) throws {
+        var next = settings
+        next.maxToolSteps = AppSettings.clampToolSteps(steps)
+        try storage.saveSettings(next)
+        settings = next
+        for vm in chats.values { vm.maxToolRounds = next.maxToolSteps }
     }
 
     /// Lets file tools use paths outside the bot's workspace.

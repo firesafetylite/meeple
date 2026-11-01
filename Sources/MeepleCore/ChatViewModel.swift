@@ -42,7 +42,11 @@ public final class ChatViewModel: ObservableObject {
     public var tools: ToolRegistry
     /// Tools from connectors this bot may use right now (set by AppModel; re-read every round).
     public var connectorTools: (() -> [any MeepleTool])?
-    public var maxToolRounds = 5
+    public var maxToolRounds = AppSettings.defaultMaxToolSteps
+    /// Notices that start with this offer a Continue button.
+    public static let toolLimitPrefix = "Reached the tool step limit"
+    /// The same tool call with the same arguments is refused from this repeat on.
+    public static let repeatLimit = 3
     public var approvalTimeout: Duration = .seconds(120)
     /// Called when a reply finishes (success or error); the app uses it for unread dots.
     public var onReplyFinished: ((UUID) -> Void)?
@@ -420,8 +424,60 @@ public final class ChatViewModel: ObservableObject {
         haltStatus ?? (isPaused ? .paused : nil)
     }
 
+    /// True when `message` is the tool-limit notice at the end of the chat and a Continue can start.
+    public func canContinue(_ message: ChatMessage) -> Bool {
+        message.kind == .notice && message.content.hasPrefix(Self.toolLimitPrefix)
+            && messages.last?.id == message.id && !isStreaming && !isPaused
+    }
+
+    /// The notice's Continue button: a new reply with a fresh tool step count.
+    public func continueAfterLimit() {
+        guard let last = messages.last, canContinue(last) else { return }
+        send(text: "Continue.")
+    }
+
+    private enum EarlyStop { case limit, loop }
+
+    /// Out of tool steps (or stuck repeating one call): one last request with no tools, so the
+    /// user gets what was found so far instead of a bare stop. Then a calm notice.
+    private func finishEarly(_ why: EarlyStop) async {
+        if blockedStatus == nil, !isSystemAsleep, !Task.isCancelled, usage?.blockReason() == nil {
+            let reply = ChatMessage(role: .assistant, content: "")
+            messages.append(reply)
+            var outgoing = requestMessages()
+            let reason = why == .limit
+                ? "You've reached the tool step limit for this reply (\(maxToolRounds) steps)."
+                : "You kept repeating the same tool call with the same arguments, so tools are off for now."
+            // Sent once, never saved to the chat.
+            outgoing.append(ChatMessage(role: .user, content: "[Meeple] \(reason) Don't call any tools. Reply to the user now: summarise what you found so far, say what's still missing or uncertain, and what you'd do next if they press Continue."))
+            let request = ChatRequest(messages: outgoing, model: model, tools: [])
+            do {
+                for try await event in provider.stream(request) {
+                    if Task.isCancelled || blockedStatus != nil { break }
+                    if case .text(let piece) = event { append(piece, to: reply.id) }
+                }
+            } catch {
+                // Some providers refuse a tool-free request after tool use; the notice below still explains.
+            }
+            if let usage {
+                let sent = request.messages.reduce(0) { $0 + $1.content.count + ($1.toolCalls ?? []).reduce(0) { $0 + $1.arguments.count } }
+                usage.record(requestCharacters: sent, replyCharacters: messages.first(where: { $0.id == reply.id })?.content.count ?? 0)
+            }
+            removeIfEmpty(reply.id)
+        }
+        guard blockedStatus == nil else { return }
+        switch why {
+        case .limit:
+            addNotice("\(Self.toolLimitPrefix) (\(maxToolRounds)). Press Continue to let \(bot.name) keep going.")
+        case .loop:
+            addNotice("Stopped \(bot.name) because it kept repeating the same tool call. Ask again or rephrase to carry on.")
+        }
+    }
+
     private func runReply() async {
         var toolRounds = 0
+        var seenCalls: [String: Int] = [:]
+        var earlyStop: EarlyStop?
         while blockedStatus == nil {
             if isSystemAsleep {
                 haltStatus = .interrupted
@@ -466,20 +522,33 @@ public final class ChatViewModel: ObservableObject {
             }
             if toolRounds >= maxToolRounds {
                 removeIfEmpty(reply.id)
-                let note = "Stopped after \(maxToolRounds) tool steps in one reply."
-                messages.append(ChatMessage(role: .assistant, content: note, isError: true))
-                lastError = note
+                earlyStop = .limit
                 break
             }
             if let i = messages.firstIndex(where: { $0.id == reply.id }) { messages[i].toolCalls = calls }
             persist()
+            var stuck = false
             for call in calls {
-                let result = await execute(call)
+                let signature = call.name + "\u{0}" + Self.canonicalArguments(call.arguments)
+                seenCalls[signature, default: 0] += 1
+                let result: String
+                if seenCalls[signature]! >= Self.repeatLimit {
+                    if seenCalls[signature]! > Self.repeatLimit { stuck = true }
+                    result = "Not run: you already made this exact call (same tool, same arguments) twice in this reply. Use the earlier result, change the arguments, try a different approach, or answer the user now."
+                    logTool(call, try? JSONValue.parse(call.arguments), "not run", detail: "Repeated the same call.")
+                } else {
+                    result = await execute(call)
+                }
                 messages.append(ChatMessage(role: .tool, content: result, toolCallID: call.id, toolName: call.name))
                 persist()
             }
             toolRounds += 1
+            if stuck {
+                earlyStop = .loop
+                break
+            }
         }
+        if let earlyStop { await finishEarly(earlyStop) }
         if haltStatus == .interrupted {
             messages.append(ChatMessage(role: .assistant, content: Self.sleepMessage, isError: true))
             lastError = Self.sleepMessage
@@ -566,6 +635,12 @@ public final class ChatViewModel: ObservableObject {
         let outcome = ActivityLog.outcome(of: output)
         logTool(call, arguments, autoAllowed ? outcome.result + " · auto-allowed" : outcome.result, detail: outcome.detail)
         return output
+    }
+
+    /// Arguments with keys sorted, so `{"a":1,"b":2}` and `{"b":2,"a":1}` count as the same call.
+    static func canonicalArguments(_ raw: String) -> String {
+        guard let value = try? JSONValue.parse(raw) else { return raw.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return value.jsonString
     }
 
     private func append(_ piece: String, to id: UUID) {

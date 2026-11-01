@@ -237,7 +237,8 @@ struct ChatView: View {
                                 if message.kind == .approval {
                                     ApprovalCard(message: message, chat: chat)
                                 } else if message.kind == .notice {
-                                    NoticeRow(message: message) { task in ui.teamFeed = TeamFeedRequest(focus: task) }
+                                    NoticeRow(message: message, openThread: { task in ui.teamFeed = TeamFeedRequest(focus: task) },
+                                              onContinue: chat.canContinue(message) ? { chat.continueAfterLimit() } : nil)
                                 } else if message.isFromBot {
                                     BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded)
                                 } else if message.role == .tool {
@@ -710,11 +711,15 @@ struct CollapsedConversationRow: View {
 struct NoticeRow: View {
     let message: ChatMessage
     let openThread: (UUID) -> Void
+    /// Set on the tool-limit notice at the end of a chat: shows a Continue button.
+    var onContinue: (() -> Void)? = nil
+
+    private var isLimitNotice: Bool { message.content.hasPrefix(ChatViewModel.toolLimitPrefix) }
 
     /// "Handed off to test: “Hi…”" splits into a title and a quoted preview.
     private var parts: (title: String, preview: String?) {
         let text = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let r = text.range(of: ": ") {
+        if let r = text.range(of: ": "), !isLimitNotice {
             let preview = String(text[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "“”\" ")).trimmingCharacters(in: .whitespaces)
             return (String(text[..<r.lowerBound]), preview.isEmpty ? nil : preview)
         }
@@ -725,7 +730,7 @@ struct NoticeRow: View {
         let (title, preview) = parts
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: "arrow.triangle.branch")
+                Label(title, systemImage: isLimitNotice ? "pause.circle" : "arrow.triangle.branch")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(MeepleTheme.text.opacity(0.75))
                 if let preview {
@@ -735,6 +740,11 @@ struct NoticeRow: View {
                         .lineLimit(2)
                         .truncationMode(.tail)
                         .textSelection(.enabled)
+                }
+                if let onContinue {
+                    Button("Continue", action: onContinue)
+                        .controlSize(.small)
+                        .padding(.top, 2)
                 }
                 if let task = message.team?.taskID {
                     Button { openThread(task) } label: {

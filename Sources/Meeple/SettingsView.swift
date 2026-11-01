@@ -100,6 +100,22 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(model.settings.commandSandbox ? Color.secondary : MeepleTheme.danger)
             }
+            Section("Tool steps") {
+                Picker("Max tool steps per reply", selection: Binding(
+                    get: { model.settings.maxToolSteps },
+                    set: { n in
+                        do { try model.setMaxToolSteps(n); status = "Bots can now use up to \(n) tool steps per reply." }
+                        catch { status = error.localizedDescription }
+                    })) {
+                    ForEach(AppSettings.maxToolStepChoices, id: \.self) { Text("\($0)").tag($0) }
+                    if !AppSettings.maxToolStepChoices.contains(model.settings.maxToolSteps) {
+                        Text("\(model.settings.maxToolSteps)").tag(model.settings.maxToolSteps)
+                    }
+                }
+                Text("How many rounds of tools (searches, page reads, commands…) a bot may use before it stops, sums up what it found, and offers Continue. Budget limits still apply.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("File access") {
                 Toggle("Let bots use files outside their workspace", isOn: Binding(
                     get: { model.settings.allowOutsideWorkspace },

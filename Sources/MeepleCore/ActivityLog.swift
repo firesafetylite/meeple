@@ -129,6 +129,8 @@ public final class ActivityLog: ObservableObject {
         case "run_command": return s("command") ?? "(no command)"
         case "write_file", "read_file", "list_files": return s("path") ?? (name == "list_files" ? "(workspace)" : "(no path)")
         case "write_note_file": return s("name") ?? s("filename") ?? "(note file)"
+        case "web_search": return s("query") ?? "(no query)"
+        case "web_fetch": return s("url") ?? "(no address)"
         case "remember": return "a memory note"
         case "forget": return "a memory note"
         case "message_bot": return "to " + (s("to") ?? "a teammate")
@@ -158,6 +160,7 @@ public final class ActivityLog: ObservableObject {
     /// "ran", "failed" or "timed out", from a tool's text result.
     nonisolated public static func outcome(of output: String) -> (result: String, detail: String?) {
         if output.hasPrefix("Error") { return ("failed", output) }
+        if output.hasPrefix("SEARCH FAILED") { return ("failed", output.split(separator: "\n").first.map(String.init)) }
         if output.hasPrefix("Not run: ") { return ("not run", String(output.dropFirst(9))) }
         if output.hasPrefix("Stopped after") { return ("timed out", nil) }
         if output.hasPrefix("Exit "), !output.hasPrefix("Exit 0.") {

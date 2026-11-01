@@ -18,9 +18,20 @@ public enum ToolSummary {
         case "list_files":
             let p = args["path"]?.stringValue ?? ""
             return p.isEmpty ? "List files" : "List files in \(p)"
+        case "web_search": return "Searched the web: " + clip(args["query"]?.stringValue ?? "", 100)
+        case "web_fetch": return "Opened " + clip(shortURL(args["url"]?.stringValue ?? "a web page"), 100)
         case "remember": return "Remember: " + clip(args["note"]?.stringValue ?? args["text"]?.stringValue ?? "", 80)
         default: return friendly(tool).prefix(1).uppercased() + friendly(tool).dropFirst()
         }
+    }
+
+    /// "https://www.apple.com/apple-homeview/" → "apple.com/apple-homeview".
+    public static func shortURL(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for p in ["https://", "http://"] where s.lowercased().hasPrefix(p) { s.removeFirst(p.count) }
+        if s.lowercased().hasPrefix("www.") { s.removeFirst(4) }
+        while s.hasSuffix("/") { s.removeLast() }
+        return s.isEmpty ? raw : s
     }
 
     /// One short line for a tool's result.
@@ -61,7 +72,7 @@ public struct ToolStep: Identifiable, Equatable {
     public var failed: Bool {
         if let a = approval, a == .denied || a == .expired { return true }
         guard let r = result else { return false }
-        return r.hasPrefix("Error") || r.hasPrefix("Not run") || r.hasPrefix("Not posted")
+        return r.hasPrefix("Error") || r.hasPrefix("Not run") || r.hasPrefix("Not posted") || r.hasPrefix("SEARCH FAILED")
     }
 
     /// The single line shown for this step.

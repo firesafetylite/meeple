@@ -250,7 +250,7 @@ public struct RunCommandTool: MeepleTool {
     public init() {}
     public let definition = ToolDefinition(
         name: "run_command",
-        description: "Run a shell command (zsh) in your workspace and get its output, so you can run code, tests, git, python, node, swift and so on. The command starts in your workspace; unless the user turned the sandbox off, it can only write there (and in temp folders). Network works. It stops after the time limit (default 60 seconds, max 600). Needs the user's approval each time.",
+        description: "Run a shell command (zsh) in your workspace and get its output, so you can run code, tests, git, python, node, swift and so on. The command starts in your workspace; unless the user turned the sandbox off, it can only write there (and in temp folders). Network works, but for web pages and searches use web_search and web_fetch instead of curl or scraping search engines. It stops after the time limit (default 60 seconds, max 600). Needs the user's approval each time.",
         parameters: .objectSchema(["command": "The shell command to run.",
                                    "timeout_seconds": "Optional time limit in seconds."], required: ["command"]),
         risk: .risky)
@@ -272,8 +272,14 @@ public struct RunCommandTool: MeepleTool {
         timeout = min(max(timeout, 1), Workspace.maxTimeout)
         let result = await Workspace.run(command: command, workspace: context.filesFolder, dataRoot: context.dataRoot, timeout: timeout, sandboxed: Workspace.sandboxEnabled)
         var out = Workspace.clip(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
-        if out.isEmpty { out = "(no output)" }
-        if result.timedOut { return "Stopped after \(timeout) seconds.\n" + out }
-        return (result.exitCode == 0 ? "Exit 0.\n" : "Exit \(result.exitCode).\n") + out
+        if result.timedOut {
+            if out.isEmpty { out = "(It printed nothing before it was stopped.)" }
+            return "Stopped after \(timeout) seconds. The command hit its time limit and was killed. Try a larger timeout_seconds or a smaller job.\n" + out
+        }
+        if result.exitCode == 0 {
+            return "Exit 0.\n" + (out.isEmpty ? "(The command finished successfully but printed no output.)" : out)
+        }
+        return "Exit \(result.exitCode). The command failed (non-zero exit code). "
+            + (out.isEmpty ? "It printed no error message." : "Its output, including any error messages:\n" + out)
     }
 }
