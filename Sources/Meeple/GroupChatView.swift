@@ -39,6 +39,7 @@ struct GroupChatView: View {
             MentionPicker(draft: $chat.draft, candidates: chat.members)
             ReplyStrip(quote: chat.replyingTo, bot: bot(chat.replyingTo?.botID)) { chat.replyingTo = nil }
             PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
+            QueuedStrip(items: chat.queued) { chat.unqueue($0) }
             composer
         }
         .background(MeepleTheme.window)
@@ -144,9 +145,16 @@ struct GroupChatView: View {
                 .onSubmit { chat.sendDraft() }
                 .disabled(model.isPaused)
             if chat.isRunning {
+                if !empty {
+                    Button { chat.sendDraft() } label: { roundIcon("arrow.up") }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(model.isPaused)
+                        .help("Send when the current reply finishes (Return)")
+                }
                 Button { chat.stop() } label: { roundIcon("stop.fill") }
                     .buttonStyle(.plain)
-                    .help("Stop")
+                    .help("Stop (queued messages go back in the box)")
             } else {
                 Button { chat.sendDraft() } label: { roundIcon("arrow.up").opacity(empty || model.isPaused ? 0.4 : 1) }
                     .buttonStyle(.plain)

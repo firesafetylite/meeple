@@ -203,6 +203,8 @@ public final class GroupChatViewModel: ObservableObject {
     @Published public var replyingTo: ReplyQuote?
     /// Pictures attached to the message being written.
     @Published public private(set) var pendingImages: [ImageAttachment] = []
+    /// Messages sent while the group was still answering; each gets its own group turn, in order.
+    @Published public private(set) var queued: [QueuedMessage] = []
     public var imagesFolder: URL { storage.groupImagesFolder(group.id) }
 
     public weak var host: GroupHost?
@@ -245,8 +247,28 @@ public final class GroupChatViewModel: ObservableObject {
 
     public func send(text rawText: String) {
         let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxMessageLength))
-        guard !text.isEmpty || !pendingImages.isEmpty, !isRunning else { return }
+        guard !text.isEmpty || !pendingImages.isEmpty else { return }
+        if isRunning || runTask != nil {
+            queued.append(QueuedMessage(text: text, images: pendingImages, replyTo: replyingTo))
+            pendingImages = []
+            replyingTo = nil
+            return
+        }
         lastError = nil
+        let plan = startUserTurn(text: text)
+        runTask = Task { [weak self] in await self?.run(plan, text: text) }
+    }
+
+    /// Takes a queued message back out (its text returns to the box).
+    public func unqueue(_ id: UUID) {
+        guard let i = queued.firstIndex(where: { $0.id == id }) else { return }
+        let r = QueuedMessage.restore([queued.remove(at: i)], draft: draft)
+        draft = r.draft; pendingImages += r.images
+        if replyingTo == nil { replyingTo = r.quote }
+    }
+
+    /// Posts your message (using `pendingImages` and `replyingTo`) and returns the turn plan for it.
+    private func startUserTurn(text: String) -> GroupTurnPlan {
         let attached = pendingImages
         pendingImages = []
         let quote = replyingTo
@@ -263,7 +285,7 @@ public final class GroupChatViewModel: ObservableObject {
         }
         messages.append(message)
         persist(message)
-        runTask = Task { [weak self] in await self?.run(plan, text: text) }
+        return plan
     }
 
     /// Something you forwarded here from another chat. It shows as your message with "Forwarded from …";
@@ -440,6 +462,24 @@ public final class GroupChatViewModel: ObservableObject {
             await answerPost(pending.removeFirst())
         }
         if Task.isCancelled { queuedPosts = [] }
+        // Messages you sent meanwhile: each gets a fresh group turn, in order (same rules and limits as any message).
+        while !queued.isEmpty {
+            if Task.isCancelled || blockReason() != nil {
+                let r = QueuedMessage.restore(queued, draft: draft)
+                queued = []
+                draft = r.draft; pendingImages = r.images + pendingImages
+                if replyingTo == nil { replyingTo = r.quote }
+                break
+            }
+            let next = queued.removeFirst()
+            let keepImages = pendingImages, keepQuote = replyingTo
+            pendingImages = next.images; replyingTo = next.replyTo
+            let plan = startUserTurn(text: next.text)
+            pendingImages = keepImages; replyingTo = keepQuote
+            roundPosted = []
+            let round = await runUserRound(plan, text: next.text)
+            if !round.stopped { await followPings(from: round.posted) }
+        }
     }
 
     private func runUserRound(_ plan: GroupTurnPlan, text: String) async -> (posted: [GroupMessage], stopped: Bool) {

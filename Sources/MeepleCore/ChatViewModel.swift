@@ -26,6 +26,8 @@ public final class ChatViewModel: ObservableObject {
     @Published public private(set) var pendingImages: [ImageAttachment] = []
     /// The message the one being written replies to.
     @Published public var replyingTo: ReplyQuote?
+    /// Messages sent while a reply was running; each starts the next turn, in order.
+    @Published public private(set) var queued: [QueuedMessage] = []
     public var imagesFolder: URL { storage.imagesFolder(botID: bot.id) }
     /// Routes `message_bot`. Without a router (or with no allowed teammates) the tool is not offered.
     public weak var router: TeamRouter?
@@ -244,13 +246,29 @@ public final class ChatViewModel: ObservableObject {
 
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !pendingImages.isEmpty, !isStreaming, !isPaused else { return }
+        guard !text.isEmpty || !pendingImages.isEmpty, !isPaused else { return }
         draft = ""
         send(text: text)
     }
 
+    /// Takes a queued message back out (its text returns to the box).
+    public func unqueue(_ id: UUID) {
+        guard let i = queued.firstIndex(where: { $0.id == id }) else { return }
+        let item = queued.remove(at: i)
+        let r = QueuedMessage.restore([item], draft: draft)
+        draft = r.draft; pendingImages += r.images
+        if replyingTo == nil { replyingTo = r.quote }
+    }
+
     public func send(text: String) {
-        guard !isStreaming else { return }
+        if isStreaming {
+            // A reply is running: wait for it to finish, then go out as the next turn.
+            guard !isPaused else { return }
+            queued.append(QueuedMessage(text: text, images: pendingImages, replyTo: replyingTo))
+            pendingImages = []
+            replyingTo = nil
+            return
+        }
         guard !isPaused else {
             lastError = pauseReason == nil ? "Meeple is paused. Resume to send messages." : "\(bot.name) is paused. Resume it to send messages."
             return
@@ -611,6 +629,27 @@ public final class ChatViewModel: ObservableObject {
         replyTask = nil
         persist()
         onReplyFinished?(bot.id)
+        sendNextQueued()
+    }
+
+    /// After a turn: the next queued message goes out, unless the turn was stopped or paused,
+    /// in which case everything queued returns to the box (nothing is lost, nothing sends on its own).
+    private func sendNextQueued() {
+        guard !queued.isEmpty, !isStreaming else { return }
+        if isPaused || haltStatus == .stopped || haltStatus == .paused || haltStatus == .interrupted {
+            let r = QueuedMessage.restore(queued, draft: draft)
+            queued = []
+            draft = r.draft; pendingImages = r.images + pendingImages
+            if replyingTo == nil { replyingTo = r.quote }
+            return
+        }
+        let next = queued.removeFirst()
+        let keepImages = pendingImages, keepQuote = replyingTo
+        pendingImages = next.images
+        replyingTo = next.replyTo
+        send(text: next.text)
+        pendingImages = keepImages
+        replyingTo = keepQuote
     }
 
     /// Pictures and files `send_attachment` stored this turn; shown after the reply's text when the turn ends.

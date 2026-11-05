@@ -94,14 +94,16 @@ final class ChatViewModelTests: XCTestCase {
         XCTAssertFalse(vm.messages.contains { $0.isError })
     }
 
-    func testCannotSendWhileStreaming() async throws {
+    func testSendingWhileStreamingQueuesInsteadOfStartingASecondTurn() async throws {
         let provider = RecordingProvider(pieces: ["a", "b"], delay: .milliseconds(30))
         let vm = ChatViewModel(bot: bot, storage: storage, provider: provider, model: "m")
         vm.send(text: "first")
         vm.send(text: "second")
-        await vm.waitForReply()
-        XCTAssertEqual(provider.calls.count, 1)
-        XCTAssertEqual(vm.messages.filter { $0.role == .user }.count, 1)
+        XCTAssertEqual(vm.queued.count, 1)
+        XCTAssertEqual(vm.messages.filter { $0.role == .user }.count, 1)   // not posted until its turn
+        while vm.isStreaming || !vm.queued.isEmpty { await vm.waitForReply() }
+        XCTAssertEqual(provider.calls.count, 2)   // two turns, one after the other
+        XCTAssertEqual(vm.messages.filter { $0.role == .user }.map(\.content), ["first", "second"])
     }
 
     func testHistoryLoadsFromDisk() async throws {
@@ -110,5 +112,53 @@ final class ChatViewModelTests: XCTestCase {
         await vm.waitForReply()
         let again = ChatViewModel(bot: bot, storage: storage, provider: RecordingProvider(), model: "m")
         XCTAssertEqual(again.messages.first?.content, "remember")
+    }
+}
+
+@MainActor
+final class SendWhileThinkingTests: XCTestCase {
+    var root: URL!
+    var storage: MeepleStorage!
+    let bot = Bot(name: "Helper", job: "Answers questions.")
+    override func setUp() async throws { root = try makeTempRoot(); storage = try MeepleStorage(root: root); try storage.saveBot(bot) }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    func testMessagesSentDuringAReplyGoOutAfterInOrder() async throws {
+        let p = ScriptedProvider(rounds: [], final: [.text("ok")], delay: .milliseconds(30))
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: p, model: "m")
+        vm.send(text: "one")
+        XCTAssertTrue(vm.isStreaming)
+        vm.draft = "two"; vm.send()
+        vm.send(text: "three")
+        XCTAssertEqual(vm.queued.map(\.text), ["two", "three"])
+        XCTAssertEqual(vm.messages.filter { $0.role == .user }.map(\.content), ["one"])
+        while vm.isStreaming || !vm.queued.isEmpty { await vm.waitForReply() }
+        XCTAssertTrue(vm.queued.isEmpty)
+        XCTAssertEqual(vm.messages.map(\.role), [.user, .assistant, .user, .assistant, .user, .assistant])
+        XCTAssertEqual(vm.messages.filter { $0.role == .user }.map(\.content), ["one", "two", "three"])
+        XCTAssertEqual(p.requests.count, 3)   // one request per turn, never two at once
+    }
+
+    func testStopPutsQueuedMessagesBackInTheBox() async throws {
+        let p = ScriptedProvider(rounds: [], final: [.text("a"), .text("b"), .text("c")], delay: .milliseconds(100))
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: p, model: "m")
+        vm.send(text: "one")
+        vm.send(text: "two")
+        vm.stop()
+        await vm.waitForReply()
+        XCTAssertTrue(vm.queued.isEmpty)
+        XCTAssertEqual(vm.draft, "two")
+        XCTAssertFalse(vm.messages.contains { $0.role == .user && $0.content == "two" })
+        XCTAssertLessThanOrEqual(p.requests.count, 1)
+    }
+
+    func testUnqueueReturnsTextToTheBox() async throws {
+        let p = ScriptedProvider(rounds: [], final: [.text("ok")], delay: .milliseconds(50))
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: p, model: "m")
+        vm.send(text: "one"); vm.send(text: "two")
+        vm.unqueue(vm.queued[0].id)
+        XCTAssertEqual(vm.draft, "two")
+        await vm.waitForReply()
+        XCTAssertEqual(p.requests.count, 1)
     }
 }

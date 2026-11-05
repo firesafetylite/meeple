@@ -600,3 +600,21 @@ enum MeepleDateCoding {
         throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unreadable date: \(text)")
     }
 }
+
+/// A message you sent while a reply was still running. It waits above the box and goes out,
+/// in order, as soon as the current turn ends. Stop or Pause puts it back in the box instead.
+public struct QueuedMessage: Equatable, Identifiable, Sendable {
+    public let id = UUID()
+    public var text: String
+    public var images: [ImageAttachment]
+    public var replyTo: ReplyQuote?
+    public init(text: String, images: [ImageAttachment] = [], replyTo: ReplyQuote? = nil) {
+        self.text = text; self.images = images; self.replyTo = replyTo
+    }
+
+    /// Joins queued messages back into one draft (texts on separate lines; pictures kept; first quote kept).
+    public static func restore(_ queue: [QueuedMessage], draft: String) -> (draft: String, images: [ImageAttachment], quote: ReplyQuote?) {
+        let texts = queue.map(\.text).filter { !$0.isEmpty } + (draft.isEmpty ? [] : [draft])
+        return (texts.joined(separator: "\n"), queue.flatMap(\.images), queue.first { $0.replyTo != nil }?.replyTo)
+    }
+}

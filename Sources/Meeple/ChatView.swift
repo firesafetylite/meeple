@@ -21,6 +21,7 @@ struct ChatView: View {
             MentionPicker(draft: $chat.draft, candidates: model.bots.filter { $0.id != chat.bot.id })
             ReplyStrip(quote: chat.replyingTo, bot: chat.replyingTo?.botID == nil ? nil : chat.bot) { chat.replyingTo = nil }
             PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
+            QueuedStrip(items: chat.queued) { chat.unqueue($0) }
             composer
         }
         .background(MeepleTheme.window)
@@ -308,9 +309,16 @@ struct ChatView: View {
                 .onSubmit { chat.send() }
                 .disabled(chat.isPaused)
             if chat.isStreaming {
+                if !empty {
+                    Button { chat.send() } label: { roundIcon("arrow.up") }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(chat.isPaused)
+                        .help("Send when the current reply finishes (Return)")
+                }
                 Button { chat.stop() } label: { roundIcon("stop.fill") }
                     .buttonStyle(.plain)
-                    .help("Stop")
+                    .help("Stop (queued messages go back in the box)")
             } else {
                 Button { chat.send() } label: { roundIcon("arrow.up").opacity(empty || chat.isPaused ? 0.4 : 1) }
                     .buttonStyle(.plain)
@@ -838,4 +846,33 @@ struct BotMessageRow: View {
 /// One content width for messages and the message box, so they line up at any window size.
 enum ChatLayout {
     static let columnWidth: CGFloat = 1100
+}
+
+/// Messages waiting for the current reply to finish, shown just above the message box.
+struct QueuedStrip: View {
+    let items: [QueuedMessage]
+    let remove: (UUID) -> Void
+    var body: some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(items) { item in
+                    HStack(spacing: 6) {
+                        Text("Queued").font(.system(size: 11, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
+                        Text(item.text.isEmpty ? "\(item.images.count) picture(s)" : item.text)
+                            .font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        Button { remove(item.id) } label: {
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Take back into the box")
+                    }
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+            .frame(maxWidth: ChatLayout.columnWidth)
+            .padding(.horizontal, 24)
+        }
+    }
 }

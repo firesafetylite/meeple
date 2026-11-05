@@ -172,4 +172,28 @@ final class GroupChatTests: XCTestCase {
         XCTAssertTrue(storage.loadGroupMessages(g.id).isEmpty)
         XCTAssertEqual(app.bots.count, 3)
     }
+
+    func testGroupMessageSentWhileAnsweringGetsItsOwnTurnAfter() async throws {
+        let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
+        let (_, chat) = try trio(makeApp(p))
+        chat.send(text: "@Ann first")
+        chat.draft = "@Ben second"; chat.sendDraft()
+        XCTAssertEqual(chat.queued.map(\.text), ["@Ben second"])
+        await chat.waitUntilIdle()
+        XCTAssertTrue(chat.queued.isEmpty)
+        XCTAssertEqual(chat.messages.map(\.senderName), ["You", "Ann", "You", "Ben"])
+        XCTAssertFalse(chat.isRunning)
+    }
+
+    func testGroupStopPutsQueuedBackInTheBox() async throws {
+        let p = GroupScriptProvider { name, _ in "Hi from \(name)" }
+        let (_, chat) = try trio(makeApp(p))
+        chat.send(text: "@Ann first")
+        chat.send(text: "@Ben second")
+        chat.stop()
+        await chat.waitUntilIdle()
+        XCTAssertTrue(chat.queued.isEmpty)
+        XCTAssertEqual(chat.draft, "@Ben second")
+        XCTAssertFalse(chat.messages.contains { $0.text == "@Ben second" })
+    }
 }
