@@ -14,7 +14,7 @@ Both point at the same commit right now, which is correct: everything on `dev` i
 ```sh
 cd ~/Developer/Meeple-redesign
 
-./scripts/test.sh                 # 427 tests must be green
+./scripts/test.sh                 # 432 tests must be green
 ./scripts/build-app.sh            # and it must build as an app
 
 git checkout main
@@ -32,18 +32,28 @@ their Mac is broken or misleading, and there is no signal that it is.
 
 ## What happened before this
 
-There were four branches (`main`, `redesign`, `remove-team-feed-and-role`, plus a `node/main` fetched from
-a second repo) and it caused a real problem: the prompt-caching work was committed to a *different* repo
-(`~/Developer/Meeple`) that the running app never built from, so a fix was reported as done while the
-running app still had the bug.
+There were four branches (`main`, `redesign`, `remove-team-feed-and-role`, plus a `node/main` fetched from a
+second repo), and it caused a real problem: the prompt-caching work went into a *different* repo
+(`~/Developer/Meeple`) that the running app was never built from, so a fix was reported as done while the app
+in use still had the bug. That is the whole reason `main` exists now, and why it is only ever fast-forwarded.
 
-Old tips are tagged so nothing was lost: `archive/main-old`, `archive/redesign-550b5bd`.
+Old branch tips are tagged: `archive/main-old`, `archive/redesign-550b5bd`.
 
-## The other repo
+## The other repo: gone, merged in
 
-`~/Developer/Meeple` still exists and still holds three commits that are not in this one:
-`a0580eb`, `956c3e1`, `2362f15` — the prompt-caching work. `git fetch` from it with
-`refs/remotes/node/main` (already fetched here) and port those by hand when the caching fix is wanted in
-the running app. A straight `git merge` conflicts in 18 files because the two trees diverged for 68
-commits; the conflicts are mostly "this repo already has the newer version", so it is a careful port, not
-a merge.
+There used to be a second repo, `~/Developer/Meeple`, holding a parallel "node" track that diverged for 68
+commits. Its only unique work was three prompt-caching commits. Those were ported by hand onto `dev` in
+`1f5a233` (a straight merge conflicted in 18 files, mostly where this repo already had the newer code), and
+the repo was then deleted once every one of its 24 commits was confirmed present here.
+
+The three ported changes, so they can be recognised later:
+
+- `x-grok-conv-id` (xAI) and `prompt_cache_key` (OpenAI/Azure) for cache steering, plus
+  `stream_options.include_usage` with a retry when a server rejects it
+- reading `cached_tokens` (OpenAI/xAI) and `prompt_cache_hit_tokens` (DeepSeek) into `DailyUsage`
+- pinning the system prompt head behind a fingerprint so the cached prefix survives between turns
+
+Measured against the live provider after the port: 4,608 of 4,859 tokens cached, 94.8%.
+
+A safety copy of the deleted repo's history is at `~/Developer/meeple-node-archive.bundle`. Nothing needs
+it; delete it whenever.
