@@ -106,62 +106,6 @@ public struct TaskContext: Equatable, Sendable {
     }
 }
 
-// MARK: Team feed (grouping)
-
-public struct TeamExchange: Identifiable, Equatable, Sendable {
-    public var request: TeamMessage
-    public var reply: TeamMessage?
-    public var id: UUID { request.id }
-}
-
-public struct TeamThread: Identifiable, Equatable, Sendable {
-    public enum Status: String, Sendable { case waiting, done, stopped }
-
-    public var taskID: UUID
-    public var originBotID: UUID
-    public var exchanges: [TeamExchange]
-    public var blocked: [TeamMessage]
-    public var startedAt: Date
-    public var updatedAt: Date
-    public var id: UUID { taskID }
-
-    public var status: Status {
-        if exchanges.contains(where: { $0.reply == nil }) {
-            return blocked.isEmpty ? .waiting : .stopped
-        }
-        return blocked.isEmpty ? .done : .stopped
-    }
-
-    /// "Planner → Writer: draft the intro"
-    public var title: String {
-        guard let first = exchanges.first?.request ?? blocked.first else { return "Task" }
-        let line = first.text.split(separator: "\n").first.map(String.init) ?? ""
-        return "\(first.fromName) → \(first.toName): \(line.prefix(80))"
-    }
-}
-
-public enum TeamFeed {
-    /// Groups the router log by task, newest task first. Each request is paired with its reply.
-    public static func threads(_ messages: [TeamMessage]) -> [TeamThread] {
-        var order: [UUID] = []
-        var byTask: [UUID: [TeamMessage]] = [:]
-        for m in messages {
-            if byTask[m.taskID] == nil { order.append(m.taskID) }
-            byTask[m.taskID, default: []].append(m)
-        }
-        let threads = order.map { taskID -> TeamThread in
-            let items = byTask[taskID]!.enumerated().sorted { ($0.element.date, $0.offset) < ($1.element.date, $1.offset) }.map(\.element)
-            var replies: [UUID: TeamMessage] = [:]
-            for m in items where m.kind == .reply { if let r = m.replyTo { replies[r] = m } }
-            let exchanges = items.filter { $0.kind == .request }.map { TeamExchange(request: $0, reply: replies[$0.id]) }
-            return TeamThread(taskID: taskID, originBotID: items[0].originBotID, exchanges: exchanges,
-                              blocked: items.filter { $0.kind == .blocked },
-                              startedAt: items.first!.date, updatedAt: items.last!.date)
-        }
-        return threads.sorted { $0.updatedAt > $1.updatedAt }
-    }
-}
-
 // MARK: Daily budget
 
 public struct DailyUsage: Codable, Equatable, Sendable {

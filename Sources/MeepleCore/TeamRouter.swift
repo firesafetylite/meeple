@@ -55,8 +55,6 @@ public final class TeamRouter: ObservableObject {
         self.log = storage.loadTeamMessages()
     }
 
-    public var threads: [TeamThread] { TeamFeed.threads(log) }
-
     /// Bots (other than `senderID`) the user named with @Name in `text`.
     public func bots(mentionedIn text: String, by senderID: UUID) -> [Bot] {
         guard let host else { return [] }

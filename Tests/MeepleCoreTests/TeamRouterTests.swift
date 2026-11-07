@@ -314,40 +314,6 @@ final class TeamRouterTests: XCTestCase {
         XCTAssertEqual(app.bot(a.id)?.allowedTeammates, [b.id], "a bot can't list itself")
     }
 
-    // MARK: Feed grouping
-
-    func testFeedGroupsByTaskAndPairsReplies() {
-        let a = UUID(), b = UUID(), c = UUID()
-        let t1 = UUID(), t2 = UUID(), t3 = UUID()
-        let base = Date(timeIntervalSince1970: 1_800_000_000)
-        func m(_ task: UUID, _ kind: TeamMessageKind, _ from: UUID, _ to: UUID, _ text: String, _ s: Double, replyTo: UUID? = nil, id: UUID = UUID()) -> TeamMessage {
-            TeamMessage(id: id, taskID: task, kind: kind, fromBotID: from, toBotID: to, fromName: from == a ? "A" : (from == b ? "B" : "C"),
-                        toName: to == a ? "A" : (to == b ? "B" : "C"), text: text, date: base.addingTimeInterval(s), originBotID: a, replyTo: replyTo)
-        }
-        let r1 = UUID(), r2 = UUID(), r3 = UUID(), r4 = UUID()
-        let log = [
-            m(t1, .request, a, b, "Draft intro\nmore", 0, id: r1),
-            m(t2, .request, a, c, "Check facts", 1, id: r3),
-            m(t1, .request, b, c, "Find a quote", 2, id: r2),
-            m(t1, .reply, c, b, "Quote", 3, replyTo: r2),
-            m(t1, .reply, b, a, "Intro done", 4, replyTo: r1),
-            m(t3, .request, a, b, "Loop", 6, id: r4),
-            m(t3, .blocked, b, a, "No reply: paused", 7, replyTo: r4),
-        ]
-        let threads = TeamFeed.threads(log)
-        XCTAssertEqual(threads.map(\.taskID), [t3, t1, t2], "newest activity first")
-        let first = threads[1]
-        XCTAssertEqual(first.exchanges.count, 2)
-        XCTAssertEqual(first.exchanges[0].request.text, "Draft intro\nmore")
-        XCTAssertEqual(first.exchanges[0].reply?.text, "Intro done")
-        XCTAssertEqual(first.exchanges[1].reply?.text, "Quote")
-        XCTAssertEqual(first.status, .done)
-        XCTAssertEqual(first.title, "A → B: Draft intro")
-        XCTAssertEqual(threads[2].status, .waiting)
-        XCTAssertEqual(threads[0].status, .stopped)
-        XCTAssertEqual(threads[0].blocked.count, 1)
-    }
-
     func testOfflineDemoCanAskATeammate() async throws {
         let (_, _, chatA, chatB) = try pair(a: FakeChatProvider(), b: FakeChatProvider())
         chatA.send(text: "ask B: summarize my week")

@@ -61,8 +61,6 @@ struct MeepleApp: App {
                     .disabled(model.selectedBotID == nil)
                 Button("New Group Chat…") { ui.groupEditor = .create }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("Team Feed…") { ui.teamFeed = TeamFeedRequest(focus: nil) }
-                    .keyboardShortcut("t", modifiers: [.command, .shift])
                 SearchMenuItem()
                 ActivityLogMenuItem()
                 RoutinesMenuItem()
@@ -132,8 +130,6 @@ final class UIState: ObservableObject {
     /// The open per-bot settings sheet and its tab.
     @Published var botSettings: BotSettingsRequest?
     func open(_ entry: BotSettingsEntry) { if let r = entry.request { botSettings = r } }
-    /// The Team feed sheet, optionally scrolled to one task.
-    @Published var teamFeed: TeamFeedRequest?
     /// The Connectors sheet.
     @Published var connectorsOpen = false
 }
@@ -157,10 +153,5 @@ struct CheckForUpdatesView: View {
         Button("Check for Updates…") { updater.checkForUpdates() }
             .disabled(!model.canCheck)
     }
-}
-
-struct TeamFeedRequest: Identifiable, Equatable {
-    let id = UUID()
-    let focus: UUID?
 }
 

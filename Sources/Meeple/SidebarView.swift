@@ -2,7 +2,7 @@ import SwiftUI
 import MeepleCore
 import MeepleUI
 
-/// 232pt sidebar: window buttons area, search, Bots list, Team Feed, New Bot.
+/// 232pt sidebar: window buttons area, search, Bots list, New Bot.
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
@@ -30,7 +30,7 @@ struct SidebarView: View {
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(visibleBots) { bot in
-                        BotRow(bot: bot, chat: model.chat(for: bot.id), selected: ui.teamFeed == nil && model.selectedGroupID == nil && bot.id == model.selectedBotID) { ui.teamFeed = nil; model.select(bot.id) }
+                        BotRow(bot: bot, chat: model.chat(for: bot.id), selected: model.selectedGroupID == nil && bot.id == model.selectedBotID) { model.select(bot.id) }
                             .contextMenu {
                                 Button("Rename…") {
                                     ui.renameText = bot.name
@@ -61,8 +61,7 @@ struct SidebarView: View {
                     }
                     ForEach(model.groups) { group in
                         GroupRow(group: group, bots: model.bots, chat: model.groupChat(for: group.id),
-                                 selected: ui.teamFeed == nil && model.selectedGroupID == group.id) {
-                            ui.teamFeed = nil
+                                 selected: model.selectedGroupID == group.id) {
                             model.selectGroup(group.id)
                         }
                         .contextMenu {
@@ -82,9 +81,6 @@ struct SidebarView: View {
     private var footer: some View {
         VStack(spacing: 1) {
             Hairline().padding(.bottom, 6)
-            FooterRow(icon: "text.alignleft", title: "Team Feed", selected: ui.teamFeed != nil, help: "Every message between bots (⇧⌘T)") {
-                ui.teamFeed = TeamFeedRequest(focus: nil)
-            }
             FooterRow(icon: "list.bullet.rectangle", title: "Activity Log", help: "Tool runs, approvals and bot messages (⇧⌘L)") {
                 openWindow(id: "activity")
             }

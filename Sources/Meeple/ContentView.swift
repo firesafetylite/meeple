@@ -27,10 +27,7 @@ struct ContentView: View {
                     .frame(width: 232)
                 Hairline(vertical: true)
                 Group {
-                    if let request = ui.teamFeed {
-                        TeamFeedView(router: model.router, focus: request.focus)
-                            .id(request.id)
-                    } else if let gid = model.selectedGroupID, let group = model.groupChat(for: gid) {
+                    if let gid = model.selectedGroupID, let group = model.groupChat(for: gid) {
                         GroupChatView(chat: group)
                             .id(gid)
                     } else if let id = model.selectedBotID, let chat = model.chat(for: id) {
@@ -112,11 +109,11 @@ struct ContentView: View {
     private func installPasteMonitor() {
         guard !pasteMonitorInstalled else { return }
         pasteMonitorInstalled = true
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, ui] event in
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
             guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                   event.charactersIgnoringModifiers == "v",
                   !(event.window is QuickLauncherPanel),
-                  NSApp.keyWindow?.attachedSheet == nil, ui.teamFeed == nil,
+                  NSApp.keyWindow?.attachedSheet == nil,
                   PictureInput.clipboardIsPictureOnly() else { return event }
             let pictures = PictureInput.fromClipboard()
             if let gid = model.selectedGroupID, let group = model.groupChat(for: gid) {

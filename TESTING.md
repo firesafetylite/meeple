@@ -44,8 +44,8 @@ MEEPLE_FAKE_PROVIDER=1 MEEPLE_DATA_DIR=/tmp/meeple-play build/Meeple.app/Content
    and Approve: `/tmp/meeple-play/bots/<id>/files/demo.txt` appears. Leave one waiting for 2 minutes to see it time out.
 8. Start a reply, then press Pause All: everything stops, the composer is disabled, and a banner offers Resume All.
 9. Make bots `A` and `B`. Edit A, tick B under Allowed teammates. In A type `ask B: summarize my week`:
-   A shows a hand-off line, B shows "From bot A — not from you", A gets B's reply. Click View thread
-   (or ⇧⌘T) to see it in the Team Feed.
+   A shows a hand-off line, B shows "From bot A — not from you", A gets B's reply.
+   The hand-off also shows in the Team Activity panel (⌥⌘T).
 10. In Settings ▸ Team and daily budget, set hops per task to 0 and Save Limits; ask again and A's chat
     says the hop limit was hit. Set the daily request limit to 1 to see the budget message. Restore defaults.
 11. Remove B from A's teammates; `ask B: …` now just echoes (the tool isn't offered).

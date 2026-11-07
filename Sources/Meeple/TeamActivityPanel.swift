@@ -5,7 +5,6 @@ import MeepleUI
 /// Right-hand Team Activity panel (264pt): recent bot-to-bot messages, newest first.
 struct TeamActivityPanel: View {
     @EnvironmentObject var model: AppModel
-    @EnvironmentObject var ui: UIState
     @ObservedObject var router: TeamRouter
     @AppStorage("meeple.teamPanelHidden") private var hidden = false
 
@@ -15,9 +14,6 @@ struct TeamActivityPanel: View {
             HStack {
                 Text("Team Activity").font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Button { ui.teamFeed = TeamFeedRequest(focus: nil) } label: { Text("See All") }
-                    .buttonStyle(MeepleQuietButtonStyle())
-                    .help("Team feed: every message between bots (⇧⌘T)")
                 Button { hidden = true } label: { Image(systemName: "sidebar.right") }
                     .buttonStyle(MeepleQuietButtonStyle())
                     .help("Hide Team Activity (⌥⌘T, or the button at the top right of a chat, brings it back)")
@@ -35,10 +31,7 @@ struct TeamActivityPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(recent) { msg in
-                            Button { ui.teamFeed = TeamFeedRequest(focus: msg.taskID) } label: {
-                                ActivityRow(message: msg, bot: model.bot(msg.fromBotID))
-                            }
-                            .buttonStyle(.plain)
+                            ActivityRow(message: msg, bot: model.bot(msg.fromBotID))
                         }
                     }
                     .padding(16)

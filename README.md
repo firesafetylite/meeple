@@ -23,8 +23,8 @@ together, run on a schedule, and keep going with the window closed.
   each other with @Name and can post to the group.
 - **Teammates.** A bot can hand a task to an allowed teammate (`message_bot`) and get an answer
   back. Allowed teammates are set per bot (default none). Messages from other bots are marked
-  untrusted, "not from you". Team Feed (⇧⌘T) shows every hand-off; ⌥⌘T shows or hides the team
-  activity panel; ⌃C expands or collapses bot-to-bot exchanges in a chat.
+  untrusted, "not from you". ⌥⌘T shows or hides the team activity panel, which lists recent
+  hand-offs; ⌃C expands or collapses bot-to-bot exchanges in a chat.
 - **Limits** (Settings ▸ Team and daily budget): hops per task, messages per bot per hour, a loop
   check that pauses two bots bouncing the same message, and a **daily budget** of requests and
   estimated tokens that chats, teammates and routines all respect.
@@ -100,7 +100,6 @@ together, run on a schedule, and keep going with the window closed.
 | ⌥⌘, | Edit bot |
 | ⇧⌘M | Memory |
 | ⇧⌘N | New group chat |
-| ⇧⌘T | Team Feed |
 | ⌥⌘T | Show or hide team activity |
 | ⇧⌘F | Search |
 | ⇧⌘L | Activity log |

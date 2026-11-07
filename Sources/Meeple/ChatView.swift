@@ -226,9 +226,7 @@ struct ChatView: View {
                                 .padding(.top, index == 0 ? 0 : 6)
                                 .id(item.id)
                         case .collapsed(let convo):
-                            CollapsedConversationRow(convo: convo, me: chat.bot, bots: model.bots) { task in
-                                ui.teamFeed = TeamFeedRequest(focus: task)
-                            }
+                            CollapsedConversationRow(convo: convo, me: chat.bot, bots: model.bots)
                             .padding(.top, index == 0 ? 0 : 14)
                             .padding(.bottom, 6)
                             .id(item.id)
@@ -240,7 +238,7 @@ struct ChatView: View {
                                 if message.kind == .approval {
                                     ApprovalCard(message: message, chat: chat)
                                 } else if message.kind == .notice {
-                                    NoticeRow(message: message, openThread: { task in ui.teamFeed = TeamFeedRequest(focus: task) },
+                                    NoticeRow(message: message,
                                               onContinue: chat.canContinue(message) ? { chat.continueAfterLimit() } : nil)
                                 } else if message.isFromBot {
                                     BotMessageRow(sender: message.team?.otherBotName ?? "Another bot", text: message.content, expanded: botMessagesExpanded,
@@ -695,12 +693,11 @@ struct CollapsedConversation: Identifiable {
     let date: Date
 }
 
-/// "7 messages with (A) and (B)", with the time above. Opens the conversation in the Team Feed.
+/// "7 messages with (A) and (B)", with the time above.
 struct CollapsedConversationRow: View {
     let convo: CollapsedConversation
     let me: Bot
     let bots: [Bot]
-    let open: (UUID) -> Void
 
     private var other: Bot? { bots.first { $0.name.caseInsensitiveCompare(convo.otherName) == .orderedSame } }
 
@@ -727,29 +724,23 @@ struct CollapsedConversationRow: View {
             Text(timeLabel)
                 .font(.system(size: 14))
                 .foregroundStyle(MeepleTheme.muted)
-            Button { open(convo.taskID) } label: {
-                HStack(spacing: 6) {
-                    Text("\(convo.count) messages with")
-                    chip(me.name, me)
-                    Text("and")
-                    chip(convo.otherName, other)
-                }
-                .font(.system(size: 16))
-                .foregroundStyle(MeepleTheme.muted)
-                .lineLimit(1)
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                Text("\(convo.count) messages with")
+                chip(me.name, me)
+                Text("and")
+                chip(convo.otherName, other)
             }
-            .buttonStyle(.plain)
-            .help("Open this conversation in Team Feed")
+            .font(.system(size: 16))
+            .foregroundStyle(MeepleTheme.muted)
+            .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// A small line for the user: a hand-off, a limit, a pause. Links to the Team feed thread.
+/// A small line for the user: a hand-off, a limit, a pause.
 struct NoticeRow: View {
     let message: ChatMessage
-    let openThread: (UUID) -> Void
     /// Set on the tool-limit notice at the end of a chat: shows a Continue button.
     var onContinue: (() -> Void)? = nil
 
@@ -784,16 +775,6 @@ struct NoticeRow: View {
                     Button("Continue", action: onContinue)
                         .controlSize(.small)
                         .padding(.top, 2)
-                }
-                if let task = message.team?.taskID {
-                    Button { openThread(task) } label: {
-                        Text("View thread")
-                            .underline()
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MeepleTheme.text)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 2)
                 }
             }
             .padding(.horizontal, 12)
