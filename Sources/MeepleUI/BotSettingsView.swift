@@ -85,7 +85,7 @@ public struct BotSettingsView: View {
                 switch tab {
                 case .general:
                     ScrollView {
-                        BotGeneralForm(title: "Edit Bot", name: $name, job: $job, colorHex: $colorHex, icon: $icon,
+                        BotGeneralForm(title: "Edit Bot", name: $name, colorHex: $colorHex, icon: $icon,
                                        messaging: $messaging, teammates: $teammates,
                                        otherBots: model.bots.filter { $0.id != botID }) {
                             ModelField(text: $modelID, appModel: model.settings.model)

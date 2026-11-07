@@ -245,12 +245,11 @@ extension Color {
     }
 }
 
-/// Blob preview + title, then Name/Role and Icon/Color groups, then a third group with
+/// Blob preview + title, then Name and Icon/Color groups, then a third group with
 /// `extraRows` and the two switches. Used by New Bot and Edit Bot.
 public struct BotGeneralForm<Extra: View>: View {
     let title: String
     @Binding var name: String
-    @Binding var job: String
     @Binding var colorHex: String
     @Binding var icon: String
     @Binding var messaging: Bool
@@ -258,11 +257,11 @@ public struct BotGeneralForm<Extra: View>: View {
     let otherBots: [Bot]
     let extraRows: Extra
 
-    public init(title: String, name: Binding<String>, job: Binding<String>, colorHex: Binding<String>, icon: Binding<String>,
+    public init(title: String, name: Binding<String>, colorHex: Binding<String>, icon: Binding<String>,
                 messaging: Binding<Bool>, teammates: Binding<Set<UUID>>, otherBots: [Bot],
                 @ViewBuilder extraRows: () -> Extra) {
         self.title = title
-        _name = name; _job = job; _colorHex = colorHex; _icon = icon; _messaging = messaging; _teammates = teammates
+        _name = name; _colorHex = colorHex; _icon = icon; _messaging = messaging; _teammates = teammates
         self.otherBots = otherBots
         self.extraRows = extraRows()
     }
@@ -277,10 +276,6 @@ public struct BotGeneralForm<Extra: View>: View {
                 FormRow("Name") {
                     TextField("", text: $name, prompt: Text("e.g. Planner"))
                         .textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                }
-                FormRow("Role") {
-                    TextField("", text: $job, prompt: Text("What it does"), axis: .vertical)
-                        .textFieldStyle(.plain).multilineTextAlignment(.trailing).lineLimit(1...3)
                 }
             }
             FormGroup {

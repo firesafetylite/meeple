@@ -9,7 +9,6 @@ struct BotEditorSheet: View {
     let editor: UIState.Editor
 
     @State private var name = ""
-    @State private var job = ""
     @State private var colorHex = BotPalette.defaultHex
     @State private var icon = BotIcons.defaultIcon
     @State private var error: String?
@@ -19,7 +18,7 @@ struct BotEditorSheet: View {
     var body: some View {
         VStack(spacing: 14) {
             ScrollView {
-                BotGeneralForm(title: "New Bot", name: $name, job: $job, colorHex: $colorHex, icon: $icon,
+                BotGeneralForm(title: "New Bot", name: $name, colorHex: $colorHex, icon: $icon,
                                messaging: $messaging, teammates: $teammates, otherBots: model.bots) {
                     ModelRow(modelName: model.settings.model)
                 }
@@ -48,7 +47,7 @@ struct BotEditorSheet: View {
     private func save() {
         do {
             let picked = messaging ? teammates : []
-            try model.createBot(name: name, job: job, colorHex: colorHex, icon: icon,
+            try model.createBot(name: name, job: "", colorHex: colorHex, icon: icon,
                                 allowedTeammates: model.bots.map(\.id).filter(picked.contains))
             dismiss()
         } catch {
