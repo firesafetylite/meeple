@@ -159,50 +159,131 @@ struct MessagePictures: View {
     }
 }
 
-/// A sent or forwarded file: name, size, type and a short preview, with Open, Reveal in Finder and Save As….
+/// A sent or forwarded file: an icon badge, the name, its size and type, a preview for text, and the
+/// actions. Clicking the card opens the file, so the buttons are a shortcut rather than the only way in.
 struct FileCard: View {
     let file: FileAttachment
     let folder: URL
 
     private var url: URL { Attachments.url(for: file, in: folder) }
+    private var sizeAndType: String {
+        file.byteCount > 0 ? "\(file.sizeText) · \(file.typeName)" : file.typeName
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                    .resizable().frame(width: 30, height: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(file.displayName).font(.system(size: 13, weight: .semibold)).foregroundStyle(MeepleTheme.text).lineLimit(1).truncationMode(.middle)
-                    Text("\(file.sizeText) · \(file.typeName)").font(.system(size: 11)).foregroundStyle(MeepleTheme.muted).lineLimit(1)
-                }
-                Spacer(minLength: 8)
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            if let preview = file.preview?.trimmingCharacters(in: .whitespacesAndNewlines), !preview.isEmpty {
+                previewBox(preview)
             }
-            if let preview = file.preview, !preview.isEmpty {
-                Text(preview)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(MeepleTheme.muted)
-                    .lineLimit(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.text.opacity(0.05)))
-            }
-            HStack(spacing: 12) {
-                Button("Open") { NSWorkspace.shared.open(url) }
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                Button("Save As…") { saveAs() }
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 12))
+            actions
         }
-        .padding(10)
-        .frame(width: 320, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(width: cardWidth, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
         .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
+        .contentShape(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius))
+        .onTapGesture { NSWorkspace.shared.open(url) }
+        .help(file.displayName)
         .contextMenu {
             Button("Open") { NSWorkspace.shared.open(url) }
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            Divider()
             Button("Save As…") { saveAs() }
         }
+    }
+
+    /// Wide enough for a long name without it turning into a banner; text previews get more room.
+    private var cardWidth: CGFloat { file.isText ? 380 : 320 }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 10) {
+            fileIcon
+            VStack(alignment: .leading, spacing: 2) {
+                // Two lines: a long archive name keeps its extension instead of losing it to the ellipsis.
+                Text(file.displayName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(MeepleTheme.text)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(sizeAndType)
+                    .font(.system(size: 11))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The Finder icon is a whole glyph at 30pt next to 13pt text; a tinted badge with the extension on it
+    /// reads better and matches the square tiles used for pictures.
+    private var fileIcon: some View {
+        let ext = (file.displayName as NSString).pathExtension.uppercased()
+        return RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(MeepleTheme.text.opacity(0.07))
+            .frame(width: 34, height: 34)
+            .overlay {
+                VStack(spacing: 0) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(MeepleTheme.text.opacity(0.75))
+                    if !ext.isEmpty, ext.count <= 5 {
+                        Text(ext)
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(MeepleTheme.muted)
+                    }
+                }
+            }
+    }
+
+    private var symbol: String {
+        if file.isText { return "doc.plaintext" }
+        let t = file.typeName.lowercased()
+        if t.contains("image") { return "photo" }
+        if t.contains("archive") || t.contains("zip") { return "doc.zipper" }
+        if t.contains("audio") { return "waveform" }
+        if t.contains("video") { return "film" }
+        if t.contains("pdf") { return "doc.richtext" }
+        return "doc"
+    }
+
+    private func previewBox(_ preview: String) -> some View {
+        Text(preview)
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(MeepleTheme.muted)
+            .lineLimit(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 7).fill(MeepleTheme.window.opacity(0.55)))
+    }
+
+    /// Right-aligned and compact: three full-width link words competed with the file name above them.
+    private var actions: some View {
+        HStack(spacing: 6) {
+            action("Open", symbol: "arrow.up.forward.app", prominent: true) { NSWorkspace.shared.open(url) }
+            action("Reveal", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            action("Save As…", symbol: "square.and.arrow.down") { saveAs() }
+        }
+    }
+
+    private func action(_ title: String, symbol: String, prominent: Bool = false, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .labelStyle(.titleAndIcon)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(prominent ? MeepleTheme.text.opacity(0.10) : MeepleTheme.text.opacity(0.05))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(prominent ? MeepleTheme.text : MeepleTheme.muted)
+        .help(title)
     }
 
     private func saveAs() {
