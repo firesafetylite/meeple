@@ -199,7 +199,7 @@ public enum ApprovalStatus: String, Codable, Sendable {
         switch self {
         case .pending, .approved: return ""
         case .denied: return "The user denied this action, so it was not run."
-        case .expired: return "The user did not answer in time, so it was not run."
+        case .expired: return "The user did not answer in time, so it was not run. If they are there, ask again in one line."
         case .stopped: return "The user stopped the reply, so it was not run."
         case .paused: return "Meeple is paused, so it was not run."
         case .interrupted: return "The Mac went to sleep, so it was not run."

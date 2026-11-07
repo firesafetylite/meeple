@@ -1,4 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# macOS's /bin/bash is 3.2, so `set -o pipefail` is not assumed here. Re-exec under a modern bash when
+# one is available (Homebrew), and otherwise run without pipefail rather than exiting before any work.
+if [ -z "${MEEPLE_BASH_OK:-}" ] && [ -n "${BASH_VERSINFO:-}" ] && [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  for candidate in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    if [ -x "$candidate" ]; then MEEPLE_BASH_OK=1 exec "$candidate" "$0" "$@"; fi
+  done
+fi
 # Prepares a Sparkle release locally. It does NOT upload anything.
 #   1. bumps scripts/build-number.txt
 #   2. builds the ad-hoc signed app (scripts/build-app.sh)
@@ -7,7 +14,8 @@
 #   5. writes build/release/appcast.xml; the enclosure URL is the feed's folder + the zip name
 # Uploading the zip and appcast.xml is a separate, manual step.
 # The feed URL comes from .feed-url.txt and is never printed.
-set -euo pipefail
+set -eu
+[ "${BASH_VERSINFO[0]}" -ge 4 ] && set -o pipefail
 set +x
 cd "$(dirname "$0")/.."
 FEED_FILE="${MEEPLE_FEED_URL_FILE:-.feed-url.txt}"

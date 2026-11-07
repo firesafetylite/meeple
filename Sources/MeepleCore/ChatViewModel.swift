@@ -72,6 +72,9 @@ public final class ChatViewModel: ObservableObject {
     private var alwaysAllowedCards: Set<UUID> = []
     /// What is already on disk, so saving only appends what changed.
     private var saved: [UUID: ChatMessage] = [:]
+    /// Attachment prompt text, built once per message: a message's files never change after it is sent,
+    /// so this is safe to keep and saves re-reading the files on every round.
+    private var promptTextCache: [UUID: String] = [:]
 
     public init(bot: Bot, storage: MeepleStorage, provider: ChatProvider, model: String,
                 memory: BotMemory? = nil, tools: ToolRegistry? = nil) {
@@ -247,7 +250,13 @@ public final class ChatViewModel: ObservableObject {
             case .user:
                 if m.content.isEmpty && (m.images ?? []).isEmpty && (m.files ?? []).isEmpty && m.forwarded == nil { continue }
                 if let quote = m.replyTo { m.content = quote.promptPrefix + m.content }
-                let extra = Attachments.promptText(forward: m.forwarded, files: m.files, folder: imagesFolder)
+                // Built once per message. requestMessages() runs before every model request, so a long
+                // attached text file was read from disk and re-cleaned on every round of a tool-heavy reply.
+                let extra = promptTextCache[m.id] ?? {
+                    let built = Attachments.promptText(forward: m.forwarded, files: m.files, folder: imagesFolder)
+                    promptTextCache[m.id] = built
+                    return built
+                }()
                 if !extra.isEmpty { m.content = m.content.isEmpty ? extra : m.content + "\n\n" + extra }
                 m.files = nil
                 m.forwarded = nil
@@ -875,6 +884,9 @@ public final class ChatViewModel: ObservableObject {
     /// Appends new or changed messages to chat.jsonl; rewrites the file only if one was removed.
     private func persist() {
         let current = Set(messages.map(\.id))
+        if promptTextCache.count > current.count {
+            promptTextCache = promptTextCache.filter { current.contains($0.key) }
+        }
         do {
             if saved.keys.contains(where: { !current.contains($0) }) {
                 let keep = messages.filter { !($0.role == .assistant && $0.content.isEmpty && $0.toolCalls == nil && $0.kind == .text && !$0.hasAttachments) }

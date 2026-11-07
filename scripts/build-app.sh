@@ -1,4 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# macOS's /bin/bash is 3.2, so `set -o pipefail` is not assumed here. Re-exec under a modern bash when
+# one is available (Homebrew), and otherwise run without pipefail rather than exiting before any work.
+if [ -z "${MEEPLE_BASH_OK:-}" ] && [ -n "${BASH_VERSINFO:-}" ] && [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  for candidate in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    if [ -x "$candidate" ]; then MEEPLE_BASH_OK=1 exec "$candidate" "$0" "$@"; fi
+  done
+fi
 # Builds Meeple.app into ./build (release by default). Ad-hoc signed; no Apple Developer account needed.
 #
 # Sparkle settings baked into Info.plist:
@@ -6,7 +13,8 @@
 #                  in which case the app builds fine but never checks for updates.
 #   SUPublicEDKey  scripts/sparkle-public-key.txt (public half; the private key stays in the login Keychain)
 #   CFBundleVersion scripts/build-number.txt (bumped by scripts/make-release.sh)
-set -euo pipefail
+set -eu
+[ "${BASH_VERSINFO[0]}" -ge 4 ] && set -o pipefail
 set +x   # never trace: the feed URL must not reach the terminal or logs
 cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
