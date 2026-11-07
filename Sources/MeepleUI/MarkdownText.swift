@@ -42,15 +42,25 @@ public struct MarkdownText: View {
             if code != nil { code?.append(raw); continue }
             if line.isEmpty { flush(); continue }
             if line.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" }), line.count >= 3 { flush(); blocks.append(.rule); continue }
-            if let h = line.firstIndex(where: { $0 != "#" }), h != line.startIndex, h <= line.index(line.startIndex, offsetBy: 6), line[h] == " " {
-                flush(); blocks.append(.heading(line.distance(from: line.startIndex, to: h), String(line[line.index(after: h)...]))); continue
+            // A heading is 1-6 "#" then a space. The old check offset 6 from the start before knowing the
+            // line was long enough, so any short line beginning with "#" trapped in String.index and took
+            // the whole app down while rendering. Compare the run length instead of indexing.
+            let hashes = line.prefix { $0 == "#" }.count
+            if hashes >= 1, hashes <= 6, line.dropFirst(hashes).first == " ",
+               let h = line.firstIndex(where: { $0 != "#" }) {
+                flush(); blocks.append(.heading(hashes, String(line[line.index(after: h)...]))); continue
             }
             if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ") {
                 flush(); blocks.append(.bullet(String(line.dropFirst(2)), marker: "•")); continue
             }
+            // "1. item": the dot must be followed by a space and something after it. Checked by looking at
+            // the substring, not by offsetting two characters from the dot, which traps on "1.x".
             if let dot = line.firstIndex(of: "."), dot != line.startIndex, line[..<dot].allSatisfy(\.isNumber),
-               line.index(after: dot) < line.endIndex, line[line.index(after: dot)] == " " {
-                flush(); blocks.append(.bullet(String(line[line.index(dot, offsetBy: 2)...]), marker: String(line[...dot]))); continue
+               line[dot...].hasPrefix(". ") {
+                let body = line[line.index(dot, offsetBy: 2)...]
+                if !body.isEmpty {
+                    flush(); blocks.append(.bullet(String(body), marker: String(line[...dot]))); continue
+                }
             }
             if line.hasPrefix("> ") { flush(); blocks.append(.quote(String(line.dropFirst(2)))); continue }
             paragraph.append(raw)
