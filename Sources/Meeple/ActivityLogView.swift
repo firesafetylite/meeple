@@ -99,6 +99,7 @@ struct ActivityLogView: View {
         case .approval: return "\(e.botName) · \(e.toolName ?? "tool") approval"
         case .message: return "\(e.botName) → \(e.toName ?? "?")"
         case .routine: return "\(e.botName) · routine"
+        case .timing: return "\(e.botName) · \(e.summary)"
         }
     }
 
@@ -108,6 +109,7 @@ struct ActivityLogView: View {
         case .approval: return "checkmark.shield"
         case .message: return "arrow.left.arrow.right"
         case .routine: return "clock.arrow.circlepath"
+        case .timing: return "stopwatch"
         }
     }
 

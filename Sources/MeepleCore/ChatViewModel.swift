@@ -626,11 +626,17 @@ public final class ChatViewModel: ObservableObject {
                                       reasoningEffort: effort, conversationID: bot.id.uuidString.lowercased())
             var calls: [ToolCall] = []
             var failed = false
+            // Where the wall clock actually goes: one round-trip is a whole provider request, so this is
+            // what makes a tool-heavy reply feel slow. Recorded per round in the activity log.
+            let roundStarted = Date()
+            var firstTokenAt: Date?
             do {
                 for try await event in provider.stream(request) {
                     if Task.isCancelled || blockedStatus != nil { break }
                     switch event {
-                    case .text(let piece): append(piece, to: reply.id)
+                    case .text(let piece):
+                        if firstTokenAt == nil { firstTokenAt = Date() }
+                        append(piece, to: reply.id)
                     case .toolCalls(let more): calls += more
                     case .usage(let prompt, let cached):
                         usage?.record(promptTokens: prompt, cachedTokens: cached)
@@ -659,7 +665,27 @@ public final class ChatViewModel: ObservableObject {
             }
             if let i = messages.firstIndex(where: { $0.id == reply.id }) { messages[i].toolCalls = calls }
             persist()
+            let streamTime = Date().timeIntervalSince(roundStarted)
+            let ttft = firstTokenAt.map { $0.timeIntervalSince(roundStarted) }
+            if let log = activityLog {
+                var detail = String(format: "round %d · stream %.2fs", toolRounds + 1, streamTime)
+                if let ttft { detail += String(format: " · first token %.2fs", ttft) }
+                if let before = usage?.usage, before.reportedPromptTokens > 0 {
+                    detail += " · prompt \(before.reportedPromptTokens) tok, \(before.cachedPromptTokens) cached"
+                }
+                log.record(ActivityEntry(kind: .timing, botID: bot.id, botName: bot.name,
+                                         summary: "\(calls.count) tool call(s) · \(calls.map(\.name).joined(separator: ", "))",
+                                         result: detail))
+            }
             var stuck = false
+            let toolsStarted = Date()
+            defer {
+                let took = Date().timeIntervalSince(toolsStarted)
+                if let log = activityLog, took > 0.05 {
+                    log.record(ActivityEntry(kind: .timing, botID: bot.id, botName: bot.name,
+                                             summary: "tool execution", result: String(format: "%.2fs", took)))
+                }
+            }
             for call in calls {
                 let signature = call.name + "\u{0}" + Self.canonicalArguments(call.arguments)
                 seenCalls[signature, default: 0] += 1
