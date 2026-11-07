@@ -43,7 +43,10 @@ final class ToolLoopTests: XCTestCase {
         XCTAssertEqual(second[2].toolCalls?.first?.id, "c1")
         XCTAssertEqual(second[3].toolCallID, "c1")
         XCTAssertTrue(second[3].content.hasPrefix("Saved to memory"))
-        XCTAssertTrue(second[0].content.contains("Likes tea"))   // prompt rebuilt with the new note
+        // The prompt is pinned for the conversation so providers can reuse the cached prefix, and it is
+        // refreshed once per reply rather than once per tool round: rebuilding it here would change the
+        // prefix between rounds and throw the cache away. The note lands on the next reply.
+        XCTAssertFalse(second[0].content.contains("Likes tea"))
         XCTAssertEqual(vm.messages.last?.content, "Got it.")
         XCTAssertFalse(vm.isStreaming)
         XCTAssertEqual(storage.loadMessages(botID: bot.id), vm.messages)

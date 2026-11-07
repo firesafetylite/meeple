@@ -112,11 +112,32 @@ public struct DailyUsage: Codable, Equatable, Sendable {
     public var day: String
     public var requests: Int
     public var tokens: Int
+    /// Tokens the server reported, and how many of those came from a cached prompt prefix. `tokens` stays
+    /// the local estimate, which counts things the server never sees (approval cards, errors).
+    public var reportedPromptTokens: Int
+    public var cachedPromptTokens: Int
 
-    public init(day: String, requests: Int = 0, tokens: Int = 0) {
+    public init(day: String, requests: Int = 0, tokens: Int = 0,
+                reportedPromptTokens: Int = 0, cachedPromptTokens: Int = 0) {
         self.day = day
         self.requests = requests
         self.tokens = tokens
+        self.reportedPromptTokens = reportedPromptTokens
+        self.cachedPromptTokens = cachedPromptTokens
+    }
+
+    /// Share of the reported prompt tokens that came from cache, 0...1. Nil until the server reports.
+    public var cacheHitRate: Double? {
+        reportedPromptTokens > 0 ? Double(cachedPromptTokens) / Double(reportedPromptTokens) : nil
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        day = try c.decode(String.self, forKey: .day)
+        requests = try c.decodeIfPresent(Int.self, forKey: .requests) ?? 0
+        tokens = try c.decodeIfPresent(Int.self, forKey: .tokens) ?? 0
+        reportedPromptTokens = try c.decodeIfPresent(Int.self, forKey: .reportedPromptTokens) ?? 0
+        cachedPromptTokens = try c.decodeIfPresent(Int.self, forKey: .cachedPromptTokens) ?? 0
     }
 }
 
@@ -157,6 +178,14 @@ public final class UsageMeter: ObservableObject {
             return "Today's budget is used up (about \(usage.tokens) of \(limits.dailyTokenLimit) tokens). Raise the daily limit in Settings or wait until tomorrow."
         }
         return nil
+    }
+
+    /// Exact counts from the server, for one request.
+    public func record(promptTokens: Int, cachedTokens: Int) {
+        rollOver()
+        usage.reportedPromptTokens += promptTokens
+        usage.cachedPromptTokens += cachedTokens
+        try? storage?.saveUsage(usage)
     }
 
     public func record(requestCharacters: Int, replyCharacters: Int) {

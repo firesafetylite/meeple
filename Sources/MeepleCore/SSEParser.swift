@@ -8,6 +8,9 @@ public struct SSEParser: Sendable {
         case delta(String)
         case toolCall(index: Int, id: String?, name: String?, arguments: String?)
         case done
+        /// Token counts from the final chunk (`stream_options.include_usage`). `cached` is the prompt
+        /// prefix the server reused, which is how you tell prompt caching is working.
+        case usage(prompt: Int, cached: Int)
     }
 
     private var buffer = ""
@@ -50,6 +53,17 @@ public struct SSEParser: Sendable {
             throw ProviderError.badResponse("Could not read a streamed chunk.")
         }
         if let message = chunk.error?.message { throw ProviderError.api(message) }
+        // Sent once, in a final chunk with no choices.
+        if let usage = chunk.usage {
+            // DeepSeek: hit + miss is the prompt. OpenAI and xAI: cached is a detail of the prompt.
+            if let hit = usage.prompt_cache_hit_tokens {
+                let total = hit + (usage.prompt_cache_miss_tokens ?? 0)
+                return [.usage(prompt: total, cached: hit)]
+            }
+            if let prompt = usage.prompt_tokens {
+                return [.usage(prompt: prompt, cached: usage.prompt_tokens_details?.cached_tokens ?? 0)]
+            }
+        }
         var events: [Event] = []
         for choice in chunk.choices ?? [] {
             if let text = choice.delta?.content, !text.isEmpty { events.append(.delta(text)) }
@@ -76,7 +90,16 @@ public struct SSEParser: Sendable {
             let delta: Delta?
         }
         struct APIError: Decodable { let message: String? }
+        struct PromptDetails: Decodable { let cached_tokens: Int? }
+        struct Usage: Decodable {
+            let prompt_tokens: Int?
+            let prompt_tokens_details: PromptDetails?
+            /// DeepSeek reports hits on their own fields and has no `cached_tokens`.
+            let prompt_cache_hit_tokens: Int?
+            let prompt_cache_miss_tokens: Int?
+        }
         let choices: [Choice]?
         let error: APIError?
+        let usage: Usage?
     }
 }

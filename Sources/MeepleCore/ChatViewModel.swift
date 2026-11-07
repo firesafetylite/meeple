@@ -88,16 +88,61 @@ public final class ChatViewModel: ObservableObject {
             loaded[i].approval?.status = .expired
         }
         self.messages = loaded
+        refreshSystemPrompt()
         persist()
     }
 
-    public func updateBot(_ bot: Bot) { self.bot = bot }
+    public func updateBot(_ bot: Bot) {
+        self.bot = bot
+        refreshSystemPrompt()
+    }
 
-    public var systemPrompt: String {
+    /// The part of the prompt that never changes within a conversation, computed once and held.
+    ///
+    /// Providers cache a prompt by its unchanged prefix, and rebuilding the whole prompt per request
+    /// (which includes the live tool and teammate lists) threw that away on every turn: connector tools
+    /// load after the first message, so byte one changed mid-conversation. Only this head is pinned; the
+    /// parts that legitimately change per turn are appended by `systemPrompt`.
+    public private(set) var pinnedSystemPrompt: String = ""
+
+    /// Fingerprint of everything the pinned head is built from, so it's only rebuilt when one of them
+    /// actually changed. Rebuilding it every turn would defeat the point; never rebuilding would leave a
+    /// stale head after an edit.
+    private var promptFingerprint: String?
+
+    private func currentPromptFingerprint() -> String {
         var teammates = router?.teammateNames(for: bot.id) ?? []
         for m in currentMentions where !teammates.contains(m.name) { teammates.append(m.name) }
-        var prompt = SystemPromptBuilder.build(for: bot, memory: memory.notes, toolNames: offeredTools.map(\.name),
-                                               teammates: teammates)
+        let notes = memory.notes.map { "\($0.id.uuidString):\($0.text)" }.joined(separator: "\u{1}")
+        return [
+            bot.id.uuidString, bot.name, bot.job,
+            bot.allowedTeammates.map(\.uuidString).sorted().joined(separator: ","),
+            teammates.sorted().joined(separator: ","),
+            offeredTools.map(\.name).joined(separator: ","),
+            notes,
+        ].joined(separator: "\u{2}")
+    }
+
+    /// Rebuilds the pinned head unconditionally. Prefer `refreshSystemPromptIfNeeded`.
+    public func refreshSystemPrompt() {
+        var teammates = router?.teammateNames(for: bot.id) ?? []
+        for m in currentMentions where !teammates.contains(m.name) { teammates.append(m.name) }
+        pinnedSystemPrompt = SystemPromptBuilder.build(for: bot, memory: memory.notes,
+                                                      toolNames: offeredTools.map(\.name), teammates: teammates)
+        promptFingerprint = currentPromptFingerprint()
+    }
+
+    /// Rebuilds the head only if its inputs changed since last time. Called before each request, so an
+    /// edit is picked up on the next turn while an unchanged conversation keeps its cached prefix.
+    public func refreshSystemPromptIfNeeded() {
+        guard promptFingerprint != currentPromptFingerprint() else { return }
+        refreshSystemPrompt()
+    }
+
+    /// The pinned head, then only what this turn changes: @-mentions and the thinking guidance. Keeping the
+    /// volatile parts at the very end means the long prefix above them still matches the cache.
+    public var systemPrompt: String {
+        var prompt = pinnedSystemPrompt.isEmpty ? builtPromptHead() : pinnedSystemPrompt
         if !currentMentions.isEmpty {
             let who = currentMentions.map { m in
                 m.job.isEmpty ? "\(m.name)" : "\(m.name) (job: \(m.job))"
@@ -106,6 +151,14 @@ public final class ChatViewModel: ObservableObject {
         }
         if let guidance = activeThinking.promptGuidance(model: model) { prompt += "\n\n" + guidance }
         return prompt
+    }
+
+    /// Built from current state, for use before the first `refreshSystemPrompt` (or if it's never called).
+    private func builtPromptHead() -> String {
+        var teammates = router?.teammateNames(for: bot.id) ?? []
+        for m in currentMentions where !teammates.contains(m.name) { teammates.append(m.name) }
+        return SystemPromptBuilder.build(for: bot, memory: memory.notes, toolNames: offeredTools.map(\.name),
+                                         teammates: teammates)
     }
 
     /// Tools sent to the model. `message_bot` only when a router exists and the bot has teammates.
@@ -546,6 +599,9 @@ public final class ChatViewModel: ObservableObject {
 
     private func runReply() async {
         outgoingThisTurn = []
+        // Once per reply, not once per tool round: a note the model saves mid-reply would otherwise change
+        // the prompt between rounds and throw away the cached prefix. It shows up on the next reply instead.
+        refreshSystemPromptIfNeeded()
         var toolRounds = 0
         var seenCalls: [String: Int] = [:]
         var earlyStop: EarlyStop?
@@ -564,7 +620,10 @@ public final class ChatViewModel: ObservableObject {
             let outgoing = requestMessages()
             let lastUser = outgoing.last(where: { $0.role == .user })?.content ?? ""
             let effort = activeThinking.effort(model: model, lastUserText: lastUser, usesTools: !offeredTools.isEmpty, toolRounds: toolRounds)
-            let request = ChatRequest(messages: outgoing, model: model, tools: offeredTools, reasoningEffort: effort)
+            // One id for the whole conversation, so the provider routes follow-ups to the same server and
+            // the prompt cache actually hits.
+            let request = ChatRequest(messages: outgoing, model: model, tools: offeredTools,
+                                      reasoningEffort: effort, conversationID: bot.id.uuidString.lowercased())
             var calls: [ToolCall] = []
             var failed = false
             do {
@@ -573,6 +632,8 @@ public final class ChatViewModel: ObservableObject {
                     switch event {
                     case .text(let piece): append(piece, to: reply.id)
                     case .toolCalls(let more): calls += more
+                    case .usage(let prompt, let cached):
+                        usage?.record(promptTokens: prompt, cachedTokens: cached)
                     }
                 }
             } catch is CancellationError {

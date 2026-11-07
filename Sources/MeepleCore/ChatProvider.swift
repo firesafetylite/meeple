@@ -30,9 +30,13 @@ public struct ChatRequest: Sendable {
     public var reasoningEffort: String?
     /// Most tokens the reply may use (`max_tokens`); nil sends nothing.
     public var maxTokens: Int?
+    /// Stable id for the conversation. Providers route follow-ups to the same server with it, which is
+    /// what makes prompt caching hit: cache entries are stored per server/machine.
+    public var conversationID: String
 
     public init(messages: [ChatMessage], model: String, tools: [ToolDefinition] = [], reasoningEffort: String? = nil,
-                maxTokens: Int? = nil) {
+                maxTokens: Int? = nil, conversationID: String = "") {
+        self.conversationID = conversationID
         self.reasoningEffort = reasoningEffort
         self.maxTokens = maxTokens
         self.messages = messages
@@ -45,6 +49,8 @@ public struct ChatRequest: Sendable {
 public enum StreamEvent: Equatable, Sendable {
     case text(String)
     case toolCalls([ToolCall])
+    /// What the server charged and how much of it was a cached prefix.
+    case usage(prompt: Int, cached: Int)
 }
 
 /// Anything that can stream a chat reply. xAI is the first; others (OpenAI, Anthropic, local
@@ -90,12 +96,30 @@ public struct OpenAICompatibleProvider: ChatProvider {
         return .object(o)
     }
 
+    static func host(_ url: URL) -> String? { url.host?.lowercased() }
+
+    static func speaksXAICache(_ host: String) -> Bool { host == "x.ai" || host.hasSuffix(".x.ai") }
+
+    /// OpenAI caches per machine and takes `prompt_cache_key` to steer a conversation to the same one.
+    /// Azure's OpenAI endpoints use the same field.
+    static func speaksOpenAICache(_ host: String) -> Bool {
+        host == "api.openai.com" || host.hasSuffix(".openai.azure.com") || host.hasSuffix(".openai.com")
+    }
+
+    /// A rejected request that looks like it failed over `stream_options`, which some OpenAI-compatible
+    /// servers don't accept.
+    static func isUsageRejection(status: Int, body: String) -> Bool {
+        guard status == 400 || status == 422 else { return false }
+        let lower = body.lowercased()
+        return lower.contains("stream_options") || lower.contains("include_usage")
+    }
+
     public static func wireTool(_ t: ToolDefinition) -> JSONValue {
         ["type": "function",
          "function": ["name": .string(ToolWireName.encode(t.name)), "description": .string(t.description), "parameters": t.parameters]]
     }
 
-    public func makeRequest(_ chat: ChatRequest, key: String) throws -> URLRequest {
+    public func makeRequest(_ chat: ChatRequest, key: String, askingForUsage: Bool = true) throws -> URLRequest {
         let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http", url.host != nil else {
@@ -108,11 +132,23 @@ public struct OpenAICompatibleProvider: ChatProvider {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let host = Self.host(url) ?? ""
+        // Cache entries live on one server, so the provider needs a stable handle for the conversation to
+        // keep follow-ups landing where the prefix is already cached. The name differs per provider.
+        if Self.speaksXAICache(host), !chat.conversationID.isEmpty {
+            request.setValue(chat.conversationID, forHTTPHeaderField: "x-grok-conv-id")
+        }
         var body: [String: JSONValue] = [
             "model": .string(chat.model),
             "stream": true,
             "messages": .array(chat.messages.map(Self.wireMessage)),
         ]
+        if Self.speaksOpenAICache(host), !chat.conversationID.isEmpty {
+            body["prompt_cache_key"] = .string(chat.conversationID)
+        }
+        // Token counts arrive in a final chunk, so cache hits are visible instead of guessed at. Asked for
+        // everywhere; `stream` retries without it if a server rejects the field.
+        if askingForUsage { body["stream_options"] = .object(["include_usage": true]) }
         if !chat.tools.isEmpty { body["tools"] = .array(chat.tools.map(Self.wireTool)) }
         if let effort = chat.reasoningEffort { body["reasoning_effort"] = .string(effort) }
         if let maxTokens = chat.maxTokens { body["max_tokens"] = .number(Double(maxTokens)) }
@@ -154,9 +190,27 @@ public struct OpenAICompatibleProvider: ChatProvider {
                     guard let key = try apiKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
                         throw ProviderError.missingAPIKey
                     }
-                    let request = try makeRequest(chat, key: key)
-                    let (bytes, response) = try await session.bytes(for: request)
-                    guard let http = response as? HTTPURLResponse else {
+                    var request = try makeRequest(chat, key: key)
+                    var (bytes, response) = try await session.bytes(for: request)
+                    var http = response as? HTTPURLResponse
+                    // A server that doesn't know the usage field: drop it and try once more, so the reply
+                    // still arrives and the app falls back to its own token estimate.
+                    if let status = http?.statusCode, !(200..<300).contains(status) {
+                        var probe = Data()
+                        for try await byte in bytes {
+                            probe.append(byte)
+                            if probe.count >= 2_000 { break }
+                        }
+                        if Self.isUsageRejection(status: status, body: String(decoding: probe, as: UTF8.self)),
+                           let retry = try? makeRequest(chat, key: key, askingForUsage: false) {
+                            request = retry
+                            (bytes, response) = try await session.bytes(for: request)
+                            http = response as? HTTPURLResponse
+                        } else {
+                            throw ProviderError.http(status: status, body: Self.errorSummary(probe))
+                        }
+                    }
+                    guard let http else {
                         throw ProviderError.badResponse("The AI service sent an unexpected response.")
                     }
                     guard (200..<300).contains(http.statusCode) else {
@@ -192,6 +246,8 @@ public struct OpenAICompatibleProvider: ChatProvider {
                                 if let name { p.name += name }
                                 if let arguments { p.arguments += arguments }
                                 partial[index] = p
+                            case .usage(let prompt, let cached):
+                                continuation.yield(.usage(prompt: prompt, cached: cached))
                             case .done:
                                 return true
                             }

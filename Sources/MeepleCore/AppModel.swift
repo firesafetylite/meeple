@@ -159,6 +159,9 @@ public final class AppModel: ObservableObject {
         }
         vm.onAlwaysAllow = { [weak self] name in try? self?.setAlwaysAllow(tool: name, true) }
         vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
+        // The prompt head was pinned before the router and connectors existed, so redo it once the wiring
+        // is in place. After this it only changes when the bot, its memory or its teammates do.
+        vm.refreshSystemPrompt()
         vm.isSystemAsleep = isAsleep
         vm.thinkingLevel = settings.thinkingLevel
         if isPaused { vm.pause() }
