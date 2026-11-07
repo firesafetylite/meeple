@@ -139,6 +139,51 @@ final class SendWhileThinkingTests: XCTestCase {
         XCTAssertEqual(p.requests.count, 3)   // one request per turn, never two at once
     }
 
+    /// The point of steering: a message typed while the bot is working reaches it during the same
+    /// turn, at the next tool boundary, rather than as a fresh turn once everything is done.
+    func testMessageSentMidToolWorkJoinsTheRunningTurn() async throws {
+        let call = ToolCall(id: "call-1", name: "get_current_time", arguments: "{}")
+        let p = ScriptedProvider(rounds: [[.text("Checking"), .toolCalls([call])]],
+                                 final: [.text("All done.")], delay: .milliseconds(60))
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: p, model: "m")
+        vm.send(text: "start the job")
+        try await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(vm.isStreaming)
+        vm.send(text: "also check the logs")
+        XCTAssertEqual(vm.queued.count, 1)                 // held while the reply streams
+        while vm.isStreaming || !vm.queued.isEmpty { await vm.waitForReply() }
+
+        XCTAssertTrue(vm.queued.isEmpty)
+        XCTAssertEqual(p.requests.count, 2, "one turn, two rounds — not two turns")
+        let second = p.requests[1].messages
+        XCTAssertTrue(second.contains { $0.role == .user && $0.content == "also check the logs" },
+                      "the bot sees the message before it answers")
+        // It lands after the tool result from the round it interrupted, and before the final reply.
+        let roles = second.map(\.role)
+        let toolIndex = roles.lastIndex(of: .tool)
+        let steerIndex = second.lastIndex { $0.role == .user && $0.content == "also check the logs" }
+        XCTAssertNotNil(toolIndex)
+        XCTAssertNotNil(steerIndex)
+        XCTAssertGreaterThan(steerIndex!, toolIndex!)
+        // The half-finished answer is kept: the turn was not restarted.
+        XCTAssertTrue(vm.messages.contains { $0.role == .assistant && $0.content.contains("Checking") })
+        XCTAssertEqual(vm.messages.last?.content, "All done.")
+    }
+
+    func testSteeredMessageIsNotSentTwice() async throws {
+        let call = ToolCall(id: "call-1", name: "get_current_time", arguments: "{}")
+        // Two events in the round, so the send below lands mid-stream rather than after the round.
+        let p = ScriptedProvider(rounds: [[.text("Working"), .toolCalls([call])]], final: [.text("Done.")], delay: .milliseconds(60))
+        let vm = ChatViewModel(bot: bot, storage: storage, provider: p, model: "m")
+        vm.send(text: "go")
+        try await Task.sleep(for: .milliseconds(90))
+        vm.send(text: "steer once")
+        while vm.isStreaming || !vm.queued.isEmpty { await vm.waitForReply() }
+        let occurrences = vm.messages.filter { $0.role == .user && $0.content == "steer once" }.count
+        XCTAssertEqual(occurrences, 1)
+        XCTAssertEqual(p.requests.count, 2)
+    }
+
     func testStopPutsQueuedMessagesBackInTheBox() async throws {
         let p = ScriptedProvider(rounds: [], final: [.text("a"), .text("b"), .text("c")], delay: .milliseconds(100))
         let vm = ChatViewModel(bot: bot, storage: storage, provider: p, model: "m")

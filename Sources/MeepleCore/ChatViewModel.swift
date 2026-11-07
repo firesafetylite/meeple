@@ -618,6 +618,9 @@ public final class ChatViewModel: ObservableObject {
                 earlyStop = .loop
                 break
             }
+            // The bot has just finished a round of tools and is about to think again: this is the
+            // point where a message the user sent mid-reply can join the turn already running.
+            steerQueued()
         }
         deliverOutgoing()
         if let earlyStop { await finishEarly(earlyStop) }
@@ -630,6 +633,21 @@ public final class ChatViewModel: ObservableObject {
         persist()
         onReplyFinished?(bot.id)
         sendNextQueued()
+    }
+
+    /// Messages sent while a reply is running join that reply at its next tool boundary, so the bot
+    /// reads them while it still has work to do instead of after it has finished. Anything left when
+    /// the turn ends still goes out on its own (see `sendNextQueued`).
+    func steerQueued() {
+        guard !queued.isEmpty, !isPaused, blockedStatus == nil else { return }
+        let items = queued
+        queued = []
+        for item in items {
+            messages.append(ChatMessage(role: .user, content: item.text,
+                                        images: item.images.isEmpty ? nil : item.images,
+                                        replyTo: item.replyTo))
+        }
+        persist()
     }
 
     /// After a turn: the next queued message goes out, unless the turn was stopped or paused,
