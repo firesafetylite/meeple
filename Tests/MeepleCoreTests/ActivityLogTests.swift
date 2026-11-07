@@ -117,10 +117,9 @@ final class ActivityLogTests: XCTestCase {
         _ = await waitUntil { chat.messages.filter { $0.kind == .approval }.count == 2 && chat.messages.last?.approval?.status == .pending }
         chat.deny(chat.messages.last!.id)
         await chat.waitForReply()
-        // TEMP-MEASURE: the timing rig adds entries, so ignore them here.
-        let got = app.activityLog.entries.filter { $0.kind != .timing }.map { "\($0.kind.rawValue):\($0.result)" }
+        let got = app.activityLog.entries.map { "\($0.kind.rawValue):\($0.result)" }
         XCTAssertEqual(got, ["approval:approved", "tool:ran", "approval:denied", "tool:denied"])
-        XCTAssertTrue(app.activityLog.entries.filter { $0.kind != .timing }.allSatisfy { $0.botID == a.id && $0.toolName == "spy_risky" })
+        XCTAssertTrue(app.activityLog.entries.allSatisfy { $0.botID == a.id && $0.toolName == "spy_risky" })
         XCTAssertEqual(spy.runs, 1)
     }
 
@@ -133,8 +132,7 @@ final class ActivityLogTests: XCTestCase {
         chat.tools = ToolRegistry([SpyRiskyTool()])
         chat.send(text: "go")
         await chat.waitForReply()
-        // TEMP-MEASURE: timing entries filtered out.
-        XCTAssertEqual(app.activityLog.entries.filter { $0.kind != .timing }.map(\.result), ["auto-allowed", "ran · auto-allowed"])
+        XCTAssertEqual(app.activityLog.entries.map(\.result), ["auto-allowed", "ran · auto-allowed"])
     }
 
     func testBotMessagesAreLoggedWithPreview() async throws {
