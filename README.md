@@ -4,6 +4,9 @@ A native Mac app (SwiftUI, macOS 14+) where you keep several AI bots. Each bot h
 job, color, animated face, model, memory, chat history and workspace folder. Bots can work
 together, run on a schedule, and keep going with the window closed.
 
+**Branches:** work on `dev`, promote to `main` when it's tested — see [BRANCHES.md](BRANCHES.md). `main` is
+what gets built for the Mac.
+
 ## Features
 
 ### Bots and chats
