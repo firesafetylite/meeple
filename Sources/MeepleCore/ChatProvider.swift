@@ -177,10 +177,56 @@ public struct OpenAICompatibleProvider: ChatProvider {
         return try Self.parseModelIDs(data)
     }
 
+    /// One entry from the provider's model list. `context_length` is reported by most OpenAI-compatible
+    /// servers (this app's included) and is what tells us when a conversation needs compacting.
+    public struct ModelInfo: Equatable, Sendable {
+        public var id: String
+        public var contextTokens: Int?
+    }
+
     public static func parseModelIDs(_ data: Data) throws -> [String] {
-        struct List: Decodable { struct Item: Decodable { let id: String }; let data: [Item] }
+        Array(Set(try parseModels(data).map(\.id))).sorted()
+    }
+
+    public static func parseModels(_ data: Data) throws -> [ModelInfo] {
+        struct List: Decodable {
+            struct Item: Decodable {
+                let id: String
+                let context_length: Int?
+            }
+            let data: [Item]
+        }
         let list = try JSONDecoder().decode(List.self, from: data)
-        return Array(Set(list.data.map(\.id))).sorted()
+        // Deduplicate by id, keeping the first that carries a window.
+        var byID: [String: ModelInfo] = [:]
+        for item in list.data {
+            let existing = byID[item.id]
+            if existing?.contextTokens == nil {
+                byID[item.id] = ModelInfo(id: item.id, contextTokens: item.context_length)
+            }
+        }
+        return byID.values.sorted { $0.id < $1.id }
+    }
+
+    /// The model list with context windows, where the provider reports them.
+    public func listModelsWithContext() async throws -> [ModelInfo] {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.host != nil else {
+            throw ProviderError.invalidBaseURL(baseURL)
+        }
+        guard let key = try apiKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
+            throw ProviderError.missingAPIKey
+        }
+        url.append(path: "models")
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw ProviderError.badResponse("The API didn't return a model list.")
+        }
+        return try Self.parseModels(data)
     }
 
     public func stream(_ chat: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {

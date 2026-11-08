@@ -127,12 +127,36 @@ public final class AppModel: ObservableObject {
 
     /// Model ids the API at `baseURL` offers, using the saved key.
     public func availableModels(baseURL: String) async throws -> [String] {
+        try await availableModelInfo(baseURL: baseURL).map(\.id)
+    }
+
+    /// Model list with each model's context window, which the provider reports. The windows are kept in
+    /// `modelContextWindows` so compaction can size itself without the user entering anything.
+    @discardableResult
+    public func availableModelInfo(baseURL: String) async throws -> [OpenAICompatibleProvider.ModelInfo] {
         let u = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let secrets = self.secrets
         let provider = OpenAICompatibleProvider(id: "models", baseURL: u.isEmpty ? AppSettings.defaultBaseURL : u) {
             try secrets.read(SecretKeys.xaiAPIKey)
         }
-        return try await provider.listModels()
+        let info = try await provider.listModelsWithContext()
+        var windows = modelContextWindows
+        for m in info where m.contextTokens != nil { windows[m.id] = m.contextTokens }
+        modelContextWindows = windows
+        return info
+    }
+
+    /// Context windows learned from the provider, keyed by model id. Not persisted: it is refetched with the
+    /// model list, and a stale window would compact at the wrong point.
+    @Published public private(set) var modelContextWindows: [String: Int] = [:]
+
+    /// The window for a model, from what the provider reported. Nil when it isn't known yet, which leaves
+    /// compaction off rather than guessing a number that could truncate a conversation that would have fit.
+    public func contextWindow(for model: String) -> Int? {
+        if let exact = modelContextWindows[model] { return exact }
+        // A per-bot model override may carry a suffix; try the bare id too.
+        let bare = model.split(separator: "/").last.map(String.init) ?? model
+        return modelContextWindows[bare]
     }
 
     public var selectedBot: Bot? { bots.first { $0.id == selectedBotID } }
@@ -159,6 +183,8 @@ public final class AppModel: ObservableObject {
         }
         vm.onAlwaysAllow = { [weak self] name in try? self?.setAlwaysAllow(tool: name, true) }
         vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
+        // From what the provider reported for this model; nil leaves compaction off rather than guessing.
+        vm.contextWindowTokens = contextWindow(for: effectiveModel(for: bot)) ?? 0
         // The prompt head was pinned before the router and connectors existed, so redo it once the wiring
         // is in place. After this it only changes when the bot, its memory or its teammates do.
         vm.refreshSystemPrompt()

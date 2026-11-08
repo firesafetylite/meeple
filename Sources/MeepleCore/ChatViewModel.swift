@@ -275,8 +275,25 @@ public final class ChatViewModel: ObservableObject {
             }
             out.append(m)
         }
+        // Last, after every per-message change, so the sizes measured are the sizes actually sent.
+        // Only fires near the model's window; see ChatCompaction.
+        let shaped = Array(out.dropFirst())   // the system prompt is never folded
+        let compacted = ChatCompaction.compact(shaped, contextWindowTokens: contextWindowTokens)
+        if compacted.folded > 0 {
+            lastCompaction = compacted
+            var all = [out[0]]
+            all.append(contentsOf: compacted.messages)
+            return ImageStore.forSending(all, folder: imagesFolder)
+        }
         return ImageStore.forSending(out, folder: imagesFolder)
     }
+
+    /// The model's context window, used only to decide when to compact. AppModel sets it from what the
+    /// provider reports for this bot's model; 0 (unknown, or compaction off) sends the prompt as-is.
+    public var contextWindowTokens: Int = 0
+
+    /// What the last request had to fold, for the chat to show a line about it. Nil when nothing was folded.
+    @Published public private(set) var lastCompaction: ChatCompaction.Result?
 
     // MARK: Replies and reactions
 

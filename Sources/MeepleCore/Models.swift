@@ -517,6 +517,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     /// Keeps a hand-edited value sensible (1...100).
     public static func clampToolSteps(_ n: Int) -> Int { min(max(n, 1), 100) }
+
 }
 
 public enum SystemPromptBuilder {

@@ -235,9 +235,13 @@ struct SettingsView: View {
         let url = baseURL
         Task {
             do {
-                let ids = try await model.availableModels(baseURL: url)
-                modelList = ids
-                modelListNote = ids.isEmpty ? "The API listed no models." : "\(ids.count) models"
+                // Use the info variant so context windows are learned at the same time; compaction needs
+                // them and the user shouldn't have to enter anything.
+                let info = try await model.availableModelInfo(baseURL: url)
+                modelList = info.map(\.id)
+                let withWindow = info.filter { $0.contextTokens != nil }.count
+                modelListNote = info.isEmpty ? "The API listed no models."
+                    : "\(info.count) models · context windows for \(withWindow)"
             } catch {
                 modelList = []
                 modelListNote = "Couldn't load the list. Type the model name instead."
