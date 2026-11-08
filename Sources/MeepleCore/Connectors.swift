@@ -1,5 +1,4 @@
 import Foundation
-import Combine
 
 /// One MCP connector. Saved in `<root>/connectors.json`. The bearer token is NOT in here:
 /// it lives only in the secret store (secrets.json) under `ConnectorManager.tokenAccount(for:)`.

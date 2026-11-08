@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(ImageIO)
 import ImageIO
 import UniformTypeIdentifiers
+#endif
 
 /// A picture attached to a message. The file lives next to the chat; `data` is only filled in
 /// (from the file) when the picture is sent to the model, and is never saved in the chat file.
@@ -33,6 +35,49 @@ public enum ImageError: LocalizedError, Equatable {
     }
 }
 
+/// Shrinks a picture for sending. Exists as a protocol because the two platforms differ utterly: macOS decodes
+/// any format through ImageIO, while Swift on Linux ships no image codec at all.
+public protocol ImageShrinker: Sendable {
+    func prepare(_ input: Data) throws -> (data: Data, mimeType: String, ext: String)
+}
+
+public enum ImageShrinkers {
+    /// The platform's shrinker. Set once at start-up if the default isn't right for the build.
+    nonisolated(unsafe) public static var current: ImageShrinker = defaultShrinker
+
+    static var defaultShrinker: ImageShrinker {
+        #if canImport(ImageIO)
+        return ImageIOShrinker()
+        #else
+        return PassthroughImageShrinker()
+        #endif
+    }
+}
+
+#if canImport(ImageIO)
+/// Decodes and shrinks using the system's image stack.
+public struct ImageIOShrinker: ImageShrinker {
+    public init() {}
+    public func prepare(_ input: Data) throws -> (data: Data, mimeType: String, ext: String) {
+        try ImageStore.prepareWithImageIO(input)
+    }
+}
+#else
+/// Sends the picture as-is: no decoding, no shrinking, no format check beyond the declared type.
+///
+/// This keeps chats working on a platform with no image codec instead of refusing pictures outright. The cost
+/// is that a large photo goes untruncated, which a caller can avoid by checking `ImageStore.maxInputBytes`.
+/// A real Linux shrinker (via the `image` crate behind FFI, or a bundled decoder) plugs in here without any
+/// other change.
+public struct PassthroughImageShrinker: ImageShrinker {
+    public init() {}
+    public func prepare(_ input: Data) throws -> (data: Data, mimeType: String, ext: String) {
+        if input.isEmpty { throw ImageError.notAnImage }
+        return (input, "image/jpeg", "jpg")
+    }
+}
+#endif
+
 /// Reading, shrinking and saving pictures for chats.
 public enum ImageStore {
     public static let maxImagesPerMessage = 4
@@ -42,9 +87,18 @@ public enum ImageStore {
     /// Only the newest messages with pictures are sent with their pictures (older ones as a note).
     public static let resendLimit = 3
 
-    /// Decodes any picture format macOS reads, shrinks it, and re-encodes it as JPEG (PNG if it has transparency).
+    /// Decodes a picture, shrinks it, and re-encodes it as JPEG (PNG if it has transparency).
+    ///
+    /// Delegates: macOS has ImageIO, Linux has no image codec in the standard library, so the shrinker is a
+    /// per-platform choice rather than a hard dependency. See `ImageShrinkers`.
     public static func prepare(_ input: Data) throws -> (data: Data, mimeType: String, ext: String) {
         guard input.count <= maxInputBytes else { throw ImageError.tooBig }
+        return try ImageShrinkers.current.prepare(input)
+    }
+
+    /// The macOS implementation: decodes any format the system reads.
+    #if canImport(ImageIO)
+    static func prepareWithImageIO(_ input: Data) throws -> (data: Data, mimeType: String, ext: String) {
         guard let source = CGImageSourceCreateWithData(input as CFData, nil),
               CGImageSourceGetCount(source) > 0,
               let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true else {
@@ -73,6 +127,7 @@ public enum ImageStore {
         guard CGImageDestinationFinalize(dest) else { throw ImageError.couldNotSave }
         return (out as Data, png ? "image/png" : "image/jpeg", png ? "png" : "jpg")
     }
+    #endif
 
     /// Shrinks and saves a picture in `folder`, returning the attachment (without its data).
     public static func save(_ input: Data, in folder: URL) throws -> ImageAttachment {

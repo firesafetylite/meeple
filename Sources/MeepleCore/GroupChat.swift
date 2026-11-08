@@ -1,5 +1,4 @@
 import Foundation
-import Combine
 
 /// A group chat: the user and several bots in one conversation.
 public struct GroupChat: Codable, Identifiable, Equatable, Sendable {
