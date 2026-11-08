@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import MeepleCore
 import MeepleUI
@@ -44,6 +45,7 @@ private struct ConnectorRow: View {
     @Binding var error: String?
     @State private var newToken = ""
     @State private var expanded = false
+    @State private var signingIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -64,7 +66,17 @@ private struct ConnectorRow: View {
                     .buttonStyle(MeepleQuietButtonStyle())
                     .help("Remove this connector and its saved token")
             }
-            if let err = connector.lastError {
+            if connector.needsReauth {
+                // Its own state, not a bare error: a rejected token has a fix and the user needs to see it.
+                HStack(spacing: 8) {
+                    Label("Authorization expired", systemImage: "key.slash")
+                        .font(.caption).foregroundStyle(MeepleTheme.danger)
+                    Button("Reconnect…") { signingIn = true }
+                        .buttonStyle(MeepleButtonStyle())
+                        .controlSize(.small)
+                    Spacer()
+                }
+            } else if let err = connector.lastError {
                 Label(err, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(MeepleTheme.danger)
             }
             DisclosureGroup(isExpanded: $expanded) {
@@ -95,6 +107,9 @@ private struct ConnectorRow: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        .sheet(isPresented: $signingIn) {
+            GitHubSignInSheet(manager: manager, connectorID: connector.id)
+        }
     }
 
     private func run(_ f: () throws -> Void) {
@@ -118,7 +133,7 @@ struct AddConnectorSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if github {
-                        Text("Paste a GitHub personal access token. It's stored only in Meeple's private secrets file. A fine-grained token with read-only access is safest.")
+                        Text("Sign in with GitHub and approve the scopes you want the bots to have. The token is stored only in Meeple's private secrets file, and you can revoke it on GitHub at any time.")
                             .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
                     }
                     FormGroup {
@@ -126,9 +141,18 @@ struct AddConnectorSheet: View {
                             FormRow("Name") { TextField("", text: $name, prompt: Text("e.g. Notes")).textFieldStyle(.plain).multilineTextAlignment(.trailing) }
                             FormRow("URL") { TextField("", text: $url, prompt: Text("https://…")).textFieldStyle(.plain).multilineTextAlignment(.trailing) }
                         }
-                        FormRow(github ? "Token" : "Token") {
-                            SecureField("", text: $token, prompt: Text(github ? "Personal access token" : "Optional"))
-                                .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                        if github {
+                            // Signing in creates the connector, so the token field is the fallback for
+                            // people whose org blocks OAuth apps but allows PATs.
+                            FormRow("Token (instead)") {
+                                SecureField("", text: $token, prompt: Text("Personal access token"))
+                                    .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                            }
+                        } else {
+                            FormRow("Token") {
+                                SecureField("", text: $token, prompt: Text("Optional"))
+                                    .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                            }
                         }
                     }
                 }
@@ -154,5 +178,116 @@ struct AddConnectorSheet: View {
             Task { await manager.refresh(c.id) }
             dismiss()
         } catch let e { error = e.localizedDescription }
+    }
+}
+
+/// "Sign in with GitHub": shows the code, opens the browser, waits for approval, saves the token.
+///
+/// Device Flow, so nothing is listening on a port and there is no redirect to get wrong. The code is shown
+/// large and selectable because the user has to type it into GitHub.
+struct GitHubSignInSheet: View {
+    @ObservedObject var manager: ConnectorManager
+    let connectorID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    private enum Phase: Equatable {
+        case starting
+        case waiting(GitHubDeviceAuth.Challenge)
+        case done
+        case failed(String)
+    }
+
+    @State private var phase: Phase = .starting
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Sign in with GitHub").font(.system(size: 15, weight: .semibold))
+
+            switch phase {
+            case .starting:
+                ProgressView().controlSize(.small)
+                Text("Asking GitHub for a code…").font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
+
+            case .waiting(let challenge):
+                VStack(spacing: 10) {
+                    Text("Enter this code on GitHub:")
+                        .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
+                    Text(challenge.userCode)
+                        .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(MeepleTheme.field))
+                    HStack(spacing: 8) {
+                        Button("Open GitHub") { openURL(challenge.verificationURL) }
+                            .buttonStyle(MeepleButtonStyle())
+                        Button("Copy code") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(challenge.userCode, forType: .string)
+                        }
+                        .buttonStyle(MeepleButtonStyle())
+                    }
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Waiting for you to approve it…")
+                            .font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
+                    }
+                }
+
+            case .done:
+                Label("Connected.", systemImage: "checkmark.circle").foregroundStyle(MeepleTheme.text)
+
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(MeepleTheme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack {
+                if case .failed = phase {
+                    Button("Try Again") { start() }.buttonStyle(MeepleButtonStyle())
+                }
+                Spacer()
+                Button(phase == .done ? "Done" : "Cancel") {
+                    task?.cancel()
+                    dismiss()
+                }
+                .buttonStyle(MeepleButtonStyle())
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(MeepleMetrics.sheetInsets)
+        .frame(width: 420)
+        .background(MeepleTheme.window)
+        .foregroundStyle(MeepleTheme.text)
+        .onAppear(perform: start)
+        .onDisappear { task?.cancel() }
+    }
+
+    private func start() {
+        task?.cancel()
+        phase = .starting
+        task = Task {
+            do {
+                let challenge = try await GitHubDeviceAuth.start()
+                guard !Task.isCancelled else { return }
+                phase = .waiting(challenge)
+                // The browser is opened for them, but the button stays in case it doesn't come to the front.
+                openURL(challenge.verificationURL)
+                let token = try await GitHubDeviceAuth.waitForToken(challenge)
+                guard !Task.isCancelled else { return }
+                if let problem = manager.reconnect(connectorID, token: token) {
+                    phase = .failed(problem)
+                } else {
+                    phase = .done
+                    Task { await manager.refresh(connectorID) }
+                }
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                phase = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
     }
 }

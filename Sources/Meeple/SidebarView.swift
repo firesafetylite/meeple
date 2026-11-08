@@ -15,10 +15,15 @@ struct SidebarView: View {
         return model.bots.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.job.localizedCaseInsensitiveContains(q) }
     }
 
+    @ObservedObject private var chrome = WindowChrome.shared
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Room for the window buttons (hidden title bar).
-            Color.clear.frame(height: 52)
+            // Room for the window buttons (hidden title bar). Zero in fullscreen, where there aren't any,
+            // so the sidebar sits at the top instead of floating with a dead gap.
+            Color.clear
+                .frame(height: chrome.topInset)
+                .background(WindowAccess().frame(width: 0, height: 0))
             search
                 .padding(.horizontal, 12)
                 .padding(.bottom, 14)

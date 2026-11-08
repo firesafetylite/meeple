@@ -16,9 +16,14 @@ public struct Connector: Codable, Identifiable, Equatable, Sendable {
     public var tools: [MCPToolInfo]
     public var lastRefreshed: Date?
     public var lastError: String?
+    /// Set when the server rejects our token. A connector in this state is not refreshed and shows a
+    /// "sign in again" prompt instead of a bare error, because a rejected token is fixable and a network
+    /// blip isn't.
+    public var needsReauth: Bool
 
     public init(id: UUID = UUID(), name: String, slug: String, url: String, enabled: Bool = true,
-                allowedBotIDs: [UUID] = [], tools: [MCPToolInfo] = [], lastRefreshed: Date? = nil, lastError: String? = nil) {
+                allowedBotIDs: [UUID] = [], tools: [MCPToolInfo] = [], lastRefreshed: Date? = nil,
+                lastError: String? = nil, needsReauth: Bool = false) {
         self.id = id
         self.name = name
         self.slug = slug
@@ -28,6 +33,21 @@ public struct Connector: Codable, Identifiable, Equatable, Sendable {
         self.tools = tools
         self.lastRefreshed = lastRefreshed
         self.lastError = lastError
+        self.needsReauth = needsReauth
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        slug = try c.decode(String.self, forKey: .slug)
+        url = try c.decode(String.self, forKey: .url)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        allowedBotIDs = try c.decodeIfPresent([UUID].self, forKey: .allowedBotIDs) ?? []
+        tools = try c.decodeIfPresent([MCPToolInfo].self, forKey: .tools) ?? []
+        lastRefreshed = try c.decodeIfPresent(Date.self, forKey: .lastRefreshed)
+        lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
+        needsReauth = try c.decodeIfPresent(Bool.self, forKey: .needsReauth) ?? false
     }
 }
 
@@ -40,6 +60,8 @@ public enum ConnectorError: LocalizedError, Equatable {
     case notAllowed(String)
     case paused
     case unknownTool(String)
+    /// The server refused our token. Distinct from any other failure because it has its own fix.
+    case needsReauth(String)
 
     public var errorDescription: String? {
         switch self {
@@ -51,6 +73,7 @@ public enum ConnectorError: LocalizedError, Equatable {
         case .notAllowed(let name): return "This bot isn't allowed to use the connector \(name)."
         case .paused: return "Meeple is paused, so connector tools don't run."
         case .unknownTool(let name): return "The connector has no tool called \(name). Try Refresh in Connectors."
+        case .needsReauth(let name): return "\(name) needs you to sign in again. Open Connectors and reconnect it."
         }
     }
 }
@@ -272,13 +295,52 @@ public final class ConnectorManager: ObservableObject {
             connectors[i].tools = tools
             connectors[i].lastRefreshed = Date()
             connectors[i].lastError = nil
+            connectors[i].needsReauth = false
             try? save()
             log("refreshed \(c.slug): \(tools.count) tools")
         } catch {
             let message = Self.describe(error, hiding: token)
             setError(id, message)
+            if Self.looksUnauthorized(error), let i = connectors.firstIndex(where: { $0.id == id }) {
+                connectors[i].needsReauth = true
+                try? save()
+            }
             log("refresh failed for \(c.slug): \(message)", hiding: token)
         }
+    }
+
+    /// Marks a connector as needing sign-in. Tests only: in the app this is set when a refresh is rejected.
+    func markNeedsReauthForTesting(_ id: UUID) {
+        guard let i = connectors.firstIndex(where: { $0.id == id }) else { return }
+        connectors[i].needsReauth = true
+        connectors[i].lastError = "HTTP 401 Unauthorized"
+        try? save()
+    }
+
+    /// Stores a token obtained by signing in, and clears the expired state. Returns nil on success.
+    @discardableResult
+    public func reconnect(_ id: UUID, token: String) -> String? {
+        guard connector(id) != nil else { return "That connector no longer exists." }
+        do { try setToken(token, for: id) } catch { return error.localizedDescription }
+        if let i = connectors.firstIndex(where: { $0.id == id }) {
+            connectors[i].needsReauth = false
+            connectors[i].lastError = nil
+            try? save()
+        }
+        log("reconnected \(connector(id)?.slug ?? "connector")")
+        return nil
+    }
+
+    /// True when this failure is the server rejecting our credentials rather than a network or protocol
+    /// problem. Everything else (timeouts, 500s, malformed replies) is not something signing in again fixes.
+    public static func looksUnauthorized(_ error: Error) -> Bool {
+        // Already classified: this is the auth error itself.
+        if case .some(.needsReauth) = (error as? ConnectorError) { return true }
+        // A timeout is never a credential problem, whatever its text says.
+        if case .some(.timedOut) = (error as? MCPConnectionError) { return false }
+        let text = String(describing: error).lowercased()
+        return text.contains("401") || text.contains("unauthorized") || text.contains("403")
+            || text.contains("forbidden") || text.contains("invalid token") || text.contains("bad credentials")
     }
 
     /// Calls one tool for one bot. Checks pause, on/off and the bot's permission every time.

@@ -175,7 +175,7 @@ struct RoutineEditorSheet: View {
                         Text("Weekly").tag(RoutineSchedule.Kind.weekly)
                         Text("Every few hours").tag(RoutineSchedule.Kind.interval)
                     }
-                    .labelsHidden().pickerStyle(.segmented).fixedSize()
+                    .labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity)
                 }
                 if kind == .weekly {
                     FormRow("Days") {
@@ -185,7 +185,7 @@ struct RoutineEditorSheet: View {
                                 Button(Self.dayLetter(d)) { if on { weekdays.remove(d) } else { weekdays.insert(d) } }
                                     .buttonStyle(.plain)
                                     .font(.system(size: 11.5, weight: .medium))
-                                    .frame(width: 28, height: 24)
+                                    .frame(width: 32, height: 24)
                                     .foregroundStyle(on ? MeepleTheme.onPastel : MeepleTheme.text)
                                     .background(RoundedRectangle(cornerRadius: 6).fill(on ? MeepleTheme.pastel : MeepleTheme.selection))
                             }
@@ -213,16 +213,20 @@ struct RoutineEditorSheet: View {
                         onCancel: { dismiss() }, onPrimary: save)
         }
         .padding(MeepleMetrics.sheetInsets)
-        .frame(width: 440)
+        // Wide enough for the segmented picker at full width: "Daily | Weekly | Every few hours" plus the
+        // row label ran past 440 and clipped at both edges.
+        .frame(width: 520)
         .background(MeepleTheme.window)
         .onAppear(perform: load)
     }
 
     /// Monday first.
     static let dayOrder = [2, 3, 4, 5, 6, 7, 1]
+    /// Two letters: "Su" and "Sa" are distinguishable, single "S" twice is not.
     static func dayLetter(_ d: Int) -> String {
-        let symbols = Calendar.current.veryShortWeekdaySymbols
-        return symbols.indices.contains(d - 1) ? symbols[d - 1] : "?"
+        let symbols = Calendar.current.shortWeekdaySymbols
+        guard symbols.indices.contains(d - 1) else { return "?" }
+        return String(symbols[d - 1].prefix(2))
     }
 
     private func load() {
