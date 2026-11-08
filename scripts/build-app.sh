@@ -95,8 +95,22 @@ ${FEED_XML}
 PLIST
 unset FEED_XML
 
-# Ad-hoc sign inside-out: Sparkle's helpers and framework first, then the app.
-codesign --force --deep --sign - "$APP/Contents/Frameworks/Sparkle.framework"
-codesign --force --sign - --identifier app.meeple.Meeple "$APP"
+# Sign inside-out: Sparkle's helpers and framework first, then the app.
+#
+# A real signing identity, not ad-hoc. With `--sign -` macOS has nothing stable to hang a TCC grant on
+# except the binary's CDHash, so every rebuild silently invalidated Meeple's Screen Recording permission
+# (the toggle stayed on but capture returned "user declined"). A certificate gives the app a stable
+# identity, so grants survive rebuilding.
+#
+# MEEPLE_SIGN_ID overrides it. Falls back to ad-hoc with a warning rather than failing the build, so the
+# script still works on a machine with no certificate.
+SIGN_ID="${MEEPLE_SIGN_ID:-Apple Development: isaiah.martins13@icloud.com (8S28Q4MSJW)}"
+if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "$SIGN_ID"; then
+  echo "warning: signing identity \"$SIGN_ID\" not found; signing ad-hoc."
+  echo "         Screen Recording and other TCC grants will break on every rebuild."
+  SIGN_ID="-"
+fi
+codesign --force --options runtime --deep --sign "$SIGN_ID" "$APP/Contents/Frameworks/Sparkle.framework"
+codesign --force --options runtime --sign "$SIGN_ID" --identifier app.meeple.Meeple "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Built $APP (version $VERSION, build $BUILD_NUMBER; $FEED_NOTE)"
