@@ -17,6 +17,9 @@ struct ChatView: View {
             }
             if model.isPaused { pausedBanner } else if chat.isPaused { botPausedBanner }
             messagesList
+            // Commands first: they only appear for a leading "/", and when they do the mention list can't
+            // be showing (a mention needs an "@" earlier in the draft).
+            CommandPicker(draft: $chat.draft)
             MentionPicker(draft: $chat.draft, candidates: model.bots.filter { $0.id != chat.bot.id })
             ReplyStrip(quote: chat.replyingTo, bot: chat.replyingTo?.botID == nil ? nil : chat.bot) { chat.replyingTo = nil }
             PendingPicturesStrip(images: chat.pendingImages, folder: chat.imagesFolder) { chat.removePendingImage($0) }
