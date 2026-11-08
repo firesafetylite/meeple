@@ -72,7 +72,7 @@ struct AttachMenu: View {
             Button("Paste Picture from Clipboard") { PictureInput.fromClipboard().forEach(attach) }
                 .disabled(PictureInput.fromClipboard().isEmpty)
         } label: {
-            Image(systemName: "paperclip").font(.system(size: 13, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+            Image(systemName: "paperclip").font(.system(size: MeepleFont.field, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                 .frame(width: 22, height: 26)
         }
         .menuStyle(.button)
@@ -104,7 +104,7 @@ struct PictureThumb: View {
             }
         }
         .background(MeepleTheme.field)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: MeepleMetrics.rowRadius))
         .contentShape(Rectangle())
         .onTapGesture { NSWorkspace.shared.open(url) }
         .help("Open in Preview")
@@ -125,7 +125,7 @@ struct PendingPicturesStrip: View {
                         .overlay(alignment: .topTrailing) {
                             Button { remove(image.id) } label: {
                                 Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 15))
+                                    .font(.system(size: MeepleFont.title))
                                     .foregroundStyle(.white, .black.opacity(0.65))
                             }
                             .buttonStyle(.plain)
@@ -135,10 +135,8 @@ struct PendingPicturesStrip: View {
                 }
                 Spacer()
             }
-            .frame(maxWidth: ChatLayout.columnWidth)
-            .padding(.horizontal, 24)
+            .modifier(ChatColumn())
             .padding(.top, 6)
-            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -203,13 +201,13 @@ struct FileCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 // Two lines: a long archive name keeps its extension instead of losing it to the ellipsis.
                 Text(file.displayName)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: MeepleFont.field, weight: .semibold))
                     .foregroundStyle(MeepleTheme.text)
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(sizeAndType)
-                    .font(.system(size: 11))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(MeepleTheme.muted)
                     .lineLimit(1)
             }
@@ -227,7 +225,7 @@ struct FileCard: View {
             .overlay {
                 VStack(spacing: 0) {
                     Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: MeepleFont.field, weight: .medium))
                         .foregroundStyle(MeepleTheme.text.opacity(0.75))
                     if !ext.isEmpty, ext.count <= 5 {
                         Text(ext)
@@ -251,12 +249,12 @@ struct FileCard: View {
 
     private func previewBox(_ preview: String) -> some View {
         Text(preview)
-            .font(.system(size: 11, design: .monospaced))
+            .font(.system(size: MeepleFont.caption, design: .monospaced))
             .foregroundStyle(MeepleTheme.muted)
             .lineLimit(6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 7).fill(MeepleTheme.window.opacity(0.55)))
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.window.opacity(0.55)))
     }
 
     /// Right-aligned and compact: three full-width link words competed with the file name above them.
@@ -271,7 +269,7 @@ struct FileCard: View {
     private func action(_ title: String, symbol: String, prominent: Bool = false, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Label(title, systemImage: symbol)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: MeepleFont.caption, weight: .medium))
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
@@ -303,14 +301,14 @@ struct ForwardedLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Forwarded from \(info.fromName)", systemImage: "arrowshape.turn.up.right")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: MeepleFont.caption, weight: .medium))
                 .foregroundStyle(color)
             if let quote = info.quote {
                 VStack(alignment: .leading, spacing: 2) {
                     if let author = info.quoteAuthor {
-                        Text(author).font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
+                        Text(author).font(.system(size: MeepleFont.caption, weight: .semibold)).foregroundStyle(color)
                     }
-                    Text(quote).font(.system(size: 13)).foregroundStyle(MeepleTheme.text).lineLimit(12).textSelection(.enabled)
+                    Text(quote).font(.system(size: MeepleFont.field)).foregroundStyle(MeepleTheme.text).lineLimit(12).textSelection(.enabled)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,7 +317,7 @@ struct ForwardedLabel: View {
             }
             if let link = info.link, let url = URL(string: link) {
                 Link(destination: url) {
-                    Label(link, systemImage: "link").font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                    Label(link, systemImage: "link").font(.system(size: MeepleFont.small)).lineLimit(1).truncationMode(.middle)
                 }
             }
         }

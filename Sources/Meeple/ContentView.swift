@@ -137,7 +137,7 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 12) {
             MascotFace(size: 52)
-            Text("Meeple").font(.system(size: 15, weight: .semibold))
+            Text("Meeple").font(.system(size: MeepleFont.title, weight: .semibold))
             Text("Make a bot and start chatting.")
                 .foregroundStyle(MeepleTheme.muted)
             Button("New Bot…") { ui.editor = .create }

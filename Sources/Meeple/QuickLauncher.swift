@@ -284,7 +284,7 @@ struct QuickLauncherView: View {
                         PictureThumb(image: image, folder: vm.imagesFolder, side: 52)
                             .overlay(alignment: .topTrailing) {
                                 Button { state.removePicture(image.id) } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.system(size: 14))
+                                    Image(systemName: "xmark.circle.fill").font(.system(size: MeepleFont.body))
                                         .foregroundStyle(.white, .black.opacity(0.65))
                                 }
                                 .buttonStyle(.plain).padding(2)
@@ -304,8 +304,8 @@ struct QuickLauncherView: View {
             footer
         }
         .background(MeepleTheme.window)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MeepleTheme.hairline))
+        .clipShape(RoundedRectangle(cornerRadius: MeepleMetrics.panelRadius))
+        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.panelRadius).strokeBorder(MeepleTheme.hairline))
         .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
             guard state.stage == .talk, state.chat == nil else { return false }
             return PictureInput.load(from: providers) { state.attach($0) }
@@ -368,7 +368,7 @@ struct QuickLauncherView: View {
                                 .buttonStyle(MeepleButtonStyle(primary: true))
                         }
                         .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.field))
                     }
                     if let err = vm.lastError, !vm.isStreaming {
                         Text(err).foregroundStyle(MeepleTheme.danger).font(.callout)
@@ -402,7 +402,7 @@ struct QuickLauncherView: View {
             Button("Open Chat ⌘↩") { state.openFullChat() }.buttonStyle(MeepleQuietButtonStyle())
             hint("Esc", "close")
         }
-        .font(.system(size: 11.5))
+        .font(.system(size: MeepleFont.caption))
         .padding(.horizontal, 14).frame(height: 38)
     }
 

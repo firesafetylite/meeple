@@ -73,12 +73,12 @@ private struct ConnectorRow: View {
                 .accessibilityLabel("\(connector.name) turned on")
                 .help(connector.enabled ? "Turn \(connector.name) off" : "Turn \(connector.name) on")
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(connector.name)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: MeepleFont.field, weight: .medium))
                     .lineLimit(1)
                 Text(host)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(MeepleTheme.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -90,7 +90,7 @@ private struct ConnectorRow: View {
                 // Say what is happening rather than swapping the button for a spinner in place.
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Refreshing…").font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                    Text("Refreshing…").font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 }
             } else {
                 Button("Refresh") { Task { await manager.refresh(connector.id) } }
@@ -155,7 +155,7 @@ private struct ConnectorRow: View {
         } label: {
             Label(connector.tools.isEmpty ? "No tools yet" : "\(connector.tools.count) tool\(connector.tools.count == 1 ? "" : "s")",
                   systemImage: "wrench.and.screwdriver")
-                .font(.system(size: 11.5))
+                .font(.system(size: MeepleFont.caption))
                 .foregroundStyle(MeepleTheme.muted)
         }
     }
@@ -168,10 +168,10 @@ private struct ConnectorRow: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: signedIn ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(signedIn ? MeepleTheme.muted : MeepleTheme.danger)
                 Text(signedIn ? "Signed in" : "Not connected")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: MeepleFont.caption, weight: .medium))
                     .foregroundStyle(signedIn ? MeepleTheme.muted : MeepleTheme.danger)
                 Spacer(minLength: 8)
                 if isGitHub {
@@ -196,11 +196,11 @@ private struct ConnectorRow: View {
 
     private var toolsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Tools").font(.system(size: 11, weight: .semibold))
+            Text("Tools").font(.system(size: MeepleFont.caption, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
             if connector.tools.isEmpty {
                 Text("Refresh to load this connector's tools.")
-                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                    .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
             }
             // A busy connector has 46+ tools, so the list scrolls inside the card instead of pushing the
             // rest of Settings off the page. Clipping would hide tools with no way to reach them.
@@ -225,13 +225,13 @@ private struct ConnectorRow: View {
                 .foregroundStyle(risky ? MeepleTheme.danger : MeepleTheme.muted)
                 .frame(width: 12)
             Text(t.name)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(.system(size: MeepleFont.caption, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
             if risky {
                 Text("asks first")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(MeepleTheme.muted)
             }
         }
@@ -260,12 +260,12 @@ struct AddConnectorSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(github ? "Add GitHub" : "Add Connector").font(.system(size: 15, weight: .semibold))
+            Text(github ? "Add GitHub" : "Add Connector").font(.system(size: MeepleFont.title, weight: .semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if github {
                         Text("Sign in with GitHub and approve the scopes you want the bots to have. The token is stored only in Meeple's private secrets file, and you can revoke it on GitHub at any time.")
-                            .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
+                            .font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted)
                     }
                     FormGroup {
                         if !github {
@@ -306,7 +306,7 @@ struct AddConnectorSheet: View {
                         onCancel: { dismiss() }, onPrimary: add)
         }
         .padding(MeepleMetrics.sheetInsets)
-        .frame(width: 420)
+        .frame(width: MeepleMetrics.sheetWidth)
         .frame(minHeight: 300, idealHeight: 460, maxHeight: 640)
         .sheet(item: Binding(get: { signInTarget.map(SignInTarget.init) },
                              set: { if $0 == nil { signInTarget = nil } })) { target in
@@ -366,22 +366,22 @@ struct GitHubSignInSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Sign in with GitHub").font(.system(size: 15, weight: .semibold))
+            Text("Sign in with GitHub").font(.system(size: MeepleFont.title, weight: .semibold))
 
             switch phase {
             case .starting:
                 ProgressView().controlSize(.small)
-                Text("Asking GitHub for a code…").font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
+                Text("Asking GitHub for a code…").font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted)
 
             case .waiting(let challenge):
                 VStack(spacing: 10) {
                     Text("Enter this code on GitHub:")
-                        .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted)
+                        .font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted)
                     Text(challenge.userCode)
                         .font(.system(size: 28, weight: .semibold, design: .monospaced))
                         .textSelection(.enabled)
                         .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(MeepleTheme.field))
+                        .background(RoundedRectangle(cornerRadius: MeepleMetrics.rowRadius).fill(MeepleTheme.field))
                     HStack(spacing: 8) {
                         Button("Open GitHub") { openURL(challenge.verificationURL) }
                             .buttonStyle(MeepleButtonStyle())
@@ -394,7 +394,7 @@ struct GitHubSignInSheet: View {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text("Waiting for you to approve it…")
-                            .font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
+                            .font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted)
                     }
                 }
 
@@ -422,7 +422,7 @@ struct GitHubSignInSheet: View {
             }
         }
         .padding(MeepleMetrics.sheetInsets)
-        .frame(width: 420)
+        .frame(width: MeepleMetrics.sheetWidth)
         .background(MeepleTheme.window)
         .foregroundStyle(MeepleTheme.text)
         .onAppear(perform: start)

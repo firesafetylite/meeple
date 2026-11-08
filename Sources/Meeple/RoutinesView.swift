@@ -12,16 +12,16 @@ struct RoutinesView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Routines").font(.system(size: 14, weight: .semibold)).foregroundStyle(MeepleTheme.text)
+                    Text("Routines").font(.system(size: MeepleFont.body, weight: .semibold)).foregroundStyle(MeepleTheme.text)
                     Text("Prompts a bot runs on a schedule. Risky tools still ask you first.")
-                        .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                        .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 }
                 Spacer()
                 Button("New Routine…") { editing = RoutineEditRequest(routine: nil) }
                     .buttonStyle(MeepleButtonStyle(primary: true))
                     .disabled(model.bots.isEmpty)
             }
-            .padding(.horizontal, 18).padding(.vertical, 14)
+            .padding(.horizontal, MeepleMetrics.listGutter).padding(.vertical, 14)
             Hairline()
             if model.routines.isEmpty {
                 VStack(spacing: 6) {
@@ -41,7 +41,7 @@ struct RoutinesView: View {
                                        onDelete: { confirmDelete = r })
                         }
                     }
-                    .padding(14)
+                    .padding(MeepleMetrics.listGutter)
                 }
             }
         }
@@ -77,22 +77,22 @@ private struct RoutineRow: View {
             if let bot { BotAvatar(bot: bot, size: 26, awake: nil) }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(routine.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(MeepleTheme.text)
-                    Text("· \(bot?.name ?? "Missing bot")").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
+                    Text(routine.name).font(.system(size: MeepleFont.field, weight: .semibold)).foregroundStyle(MeepleTheme.text)
+                    Text("· \(bot?.name ?? "Missing bot")").font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted)
                     if running {
-                        Text("Running").font(.system(size: 10.5, weight: .medium)).foregroundStyle(MeepleTheme.onPastel)
+                        Text("Running").font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.onPastel)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Capsule().fill(MeepleTheme.pastel))
                     } else if !routine.enabled {
-                        Text("Paused").font(.system(size: 10.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                        Text("Paused").font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Capsule().stroke(MeepleTheme.hairline))
                     }
                 }
-                Text(routine.schedule.describe()).font(.system(size: 12)).foregroundStyle(MeepleTheme.text)
-                Text(nextText).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                Text(routine.schedule.describe()).font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.text)
+                Text(nextText).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 if let last = routine.lastResult {
-                    Text("Last: \(last)").font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                    Text("Last: \(last)").font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                         .lineLimit(2).textSelection(.enabled)
                 }
             }
@@ -105,7 +105,7 @@ private struct RoutineRow: View {
             .buttonStyle(MeepleQuietButtonStyle())
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.field))
     }
 
     private var nextText: String {
@@ -149,7 +149,7 @@ struct RoutineEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(existing == nil ? "New Routine" : "Edit Routine")
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(MeepleTheme.text)
+                .font(.system(size: MeepleFont.title, weight: .semibold)).foregroundStyle(MeepleTheme.text)
             FormGroup {
                 FormRow("Bot") {
                     Picker("", selection: $botID) {
@@ -162,11 +162,11 @@ struct RoutineEditorSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Prompt").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                Text("Prompt").font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                 TextEditor(text: $prompt)
-                    .font(.system(size: 13)).scrollContentBackground(.hidden)
+                    .font(.system(size: MeepleFont.field)).scrollContentBackground(.hidden)
                     .padding(6).frame(height: 90)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.field))
             }
             FormGroup {
                 FormRow("Repeat") {
@@ -184,10 +184,10 @@ struct RoutineEditorSheet: View {
                                 let on = weekdays.contains(d)
                                 Button(Self.dayLetter(d)) { if on { weekdays.remove(d) } else { weekdays.insert(d) } }
                                     .buttonStyle(.plain)
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .font(.system(size: MeepleFont.caption, weight: .medium))
                                     .frame(width: 32, height: 24)
                                     .foregroundStyle(on ? MeepleTheme.onPastel : MeepleTheme.text)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? MeepleTheme.pastel : MeepleTheme.selection))
+                                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(on ? MeepleTheme.pastel : MeepleTheme.selection))
                             }
                         }
                     }
@@ -204,7 +204,7 @@ struct RoutineEditorSheet: View {
                 SwitchRow("On", caption: "Paused routines don't run.", isOn: $enabled)
             }
             Text("Runs while Meeple is open, even with the window closed. Missed runs are skipped, not replayed. Risky tools always ask, even with Always Allow on.")
-                .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let shown = error ?? schedule.problem {
                 Text(shown).foregroundStyle(MeepleTheme.danger).font(.callout)
@@ -215,7 +215,7 @@ struct RoutineEditorSheet: View {
         .padding(MeepleMetrics.sheetInsets)
         // Wide enough for the segmented picker at full width: "Daily | Weekly | Every few hours" plus the
         // row label ran past 440 and clipped at both edges.
-        .frame(width: 520)
+        .frame(width: MeepleMetrics.wideSheetWidth)
         .background(MeepleTheme.window)
         .onAppear(perform: load)
     }

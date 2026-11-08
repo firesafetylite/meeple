@@ -48,7 +48,7 @@ public struct MemoryPane: View {
                         }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(MeepleTheme.field))
                 }
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -75,7 +75,7 @@ public struct MemoryPane: View {
     private var meter: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("\(memory.notes.count) \(memory.notes.count == 1 ? "note" : "notes")").font(.system(size: 13, weight: .semibold))
+                Text("\(memory.notes.count) \(memory.notes.count == 1 ? "note" : "notes")").font(.system(size: MeepleFont.field, weight: .semibold))
                 Spacer()
                 Text("\(budget.used.formatted()) / \(budget.limit.formatted())")
                     .font(.caption).foregroundStyle(MeepleTheme.muted).monospacedDigit()
@@ -102,8 +102,8 @@ public struct MemoryPane: View {
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 10)
                 .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(MeepleTheme.hairline))
+                .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(MeepleTheme.field))
+                .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).strokeBorder(MeepleTheme.hairline))
                 .focused($addFocused)
                 .onSubmit(add)
             Button("Add", action: add)
@@ -115,14 +115,14 @@ public struct MemoryPane: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             BotAvatar(bot: bot, size: 44)
-            Text("Nothing remembered yet").font(.system(size: 14, weight: .semibold))
+            Text("Nothing remembered yet").font(.system(size: MeepleFont.body, weight: .semibold))
             Text("Notes you add here, or that \(bot.name) saves, shape every chat.")
-                .font(.system(size: 12.5)).foregroundStyle(MeepleTheme.muted).multilineTextAlignment(.center)
+                .font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted).multilineTextAlignment(.center)
             Button {
                 draft = Self.example
                 addFocused = true
             } label: {
-                Text("Try: “\(Self.example)”").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted)
+                Text("Try: “\(Self.example)”").font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10).padding(.vertical, 6)

@@ -35,7 +35,7 @@ public struct ModelField: View {
                 if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                     Button("Use app default") { text = "" }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: MeepleFont.caption))
                         .foregroundStyle(MeepleTheme.muted)
                         .fixedSize()
                         .help("Clear this bot's model so it uses \(appModel.isEmpty ? "the app model" : appModel) from Settings")
@@ -91,7 +91,8 @@ public struct BotSettingsView: View {
                             LinkRow("Memory", value: memoryValue) { tab = .memory }
                         }
                     }
-                    .scrollIndicators(.never)
+                    // On a sheet pinned to 560pt, a scroll view with no scroller looks like a clipped page.
+                    .scrollIndicators(.automatic)
                 case .memory:
                     pageHeader("Memory")
                     if let memory = model.memory(for: botID) {
@@ -109,7 +110,7 @@ public struct BotSettingsView: View {
                             onCancel: { dismiss() }, onPrimary: done)
             }
             .padding(MeepleMetrics.sheetInsets)
-            .frame(width: tab == .general ? 420 : 480)
+            .frame(width: tab == .general ? MeepleMetrics.sheetWidth : MeepleMetrics.wideSheetWidth)
             .frame(minHeight: tab == .general ? 560 : 520, idealHeight: 600)
             .background(MeepleTheme.window)
             .foregroundStyle(MeepleTheme.text)
@@ -129,7 +130,7 @@ public struct BotSettingsView: View {
             }
             .buttonStyle(MeepleQuietButtonStyle())
             Spacer()
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.system(size: MeepleFont.title, weight: .semibold))
             Spacer()
             BotAvatar(colorHex: colorHex, icon: icon, size: 24).frame(width: 80, alignment: .trailing)
         }

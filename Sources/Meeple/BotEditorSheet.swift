@@ -33,7 +33,7 @@ struct BotEditorSheet: View {
                         onCancel: { dismiss() }, onPrimary: save)
         }
         .padding(MeepleMetrics.sheetInsets)
-        .frame(width: 420)
+        .frame(width: MeepleMetrics.sheetWidth)
         .frame(minHeight: 360, idealHeight: 620, maxHeight: 720)
         .background(MeepleTheme.window)
         .onAppear(perform: load)

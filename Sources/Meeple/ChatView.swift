@@ -35,15 +35,15 @@ struct ChatView: View {
     private var header: some View {
         HStack(spacing: 10) {
             BotAvatar(bot: chat.bot, size: 28, awake: chat.isStreaming)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(chat.bot.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(chat.bot.name).font(.system(size: MeepleFont.body, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 6) {
                     StatusDot(awake: chat.isStreaming)
                     // The bot's job text used to sit here. It's no longer editable anywhere, so a leftover
                     // value would read as a description the user couldn't change. Show live state instead.
                     Text(chat.isStreaming ? "Working…" : (chat.isPaused || model.isPaused ? "Paused" : "Ready"))
                 }
-                .font(.system(size: 11.5))
+                .font(.system(size: MeepleFont.caption))
                 .foregroundStyle(MeepleTheme.muted)
             }
             Spacer()
@@ -54,8 +54,8 @@ struct ChatView: View {
                     .help("Show Team Activity (⌥⌘T)")
             }
         }
-        .padding(.horizontal, 18)
         .frame(height: MeepleMetrics.headerHeight)
+        .modifier(ChatColumn())
     }
 
     private func banner<Trailing: View>(_ icon: String, _ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -66,9 +66,8 @@ struct ChatView: View {
                 Spacer()
                 trailing()
             }
-            .font(.system(size: 12.5))
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
+            .font(.system(size: MeepleFont.row))
+            .modifier(ChatColumn(vertical: 8))
             .background(MeepleTheme.field)
             Hairline()
         }
@@ -255,10 +254,7 @@ struct ChatView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .frame(maxWidth: ChatLayout.columnWidth)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity)
+                .modifier(ChatColumn(vertical: 20))
             }
             .onChange(of: chat.messages) { _, _ in
                 proxy.scrollTo("bottom", anchor: .bottom)
@@ -279,14 +275,14 @@ struct ChatView: View {
                 if let problem = chat.attachImage(data: data) { model.errorMessage = problem }
             }
             Button { chat.draft += (chat.draft.isEmpty || chat.draft.hasSuffix(" ")) ? "@" : " @" } label: {
-                Image(systemName: "at").font(.system(size: 13, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                Image(systemName: "at").font(.system(size: MeepleFont.field, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                     .frame(width: 22, height: 26)
             }
             .buttonStyle(.plain)
             .help("Mention another bot so \(chat.bot.name) can bring them in")
             TextField("Message \(chat.bot.name)", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: MeepleFont.body))
                 .lineLimit(1...6)
                 .padding(.vertical, 4)
                 .onSubmit { chat.send() }
@@ -315,16 +311,14 @@ struct ChatView: View {
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
         .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
-        .frame(maxWidth: ChatLayout.columnWidth)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 18)
+        .modifier(ChatColumn(vertical: 0))
+        .padding(.bottom, 16)
         .padding(.top, 4)
-        .frame(maxWidth: .infinity)
     }
 
     private func roundIcon(_ name: String) -> some View {
         Image(systemName: name)
-            .font(.system(size: 12, weight: .bold))
+            .font(.system(size: MeepleFont.small, weight: .bold))
             .foregroundStyle(MeepleTheme.onAccent)
             .frame(width: 26, height: 26)
             .background(Circle().fill(MeepleTheme.accent))
@@ -359,7 +353,7 @@ struct MessageBubble: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let routine = message.scheduledName {
                         Label("Scheduled: \(routine)", systemImage: "clock.arrow.circlepath")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: MeepleFont.caption, weight: .medium))
                             .foregroundStyle(MeepleTheme.muted)
                             .padding(.horizontal, 8).padding(.vertical, 2)
                             .background(Capsule().fill(MeepleTheme.pastel.opacity(0.22)))
@@ -377,12 +371,12 @@ struct MessageBubble: View {
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
                 .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
-                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
+                .frame(maxWidth: ChatLayout.bubbleMaxWidth, alignment: .trailing)
             }
         } else if toolOnlyNames != nil {
             if !toolRanAlready, let names = toolOnlyNames {
                 Label("Using " + names.joined(separator: ", "), systemImage: "wrench.and.screwdriver")
-                    .font(.system(size: 12))
+                    .font(.system(size: MeepleFont.small))
                     .foregroundStyle(MeepleTheme.muted)
                     .padding(.leading, 4)
             }
@@ -397,7 +391,7 @@ struct MessageBubble: View {
                         } else {
                             if message.isError {
                                 Text(message.content.isEmpty ? "…" : message.content)
-                                    .font(.system(size: 14))
+                                    .font(.system(size: MeepleFont.body))
                                     .lineSpacing(2)
                                     .textSelection(.enabled)
                                     .foregroundStyle(MeepleTheme.danger)
@@ -416,7 +410,7 @@ struct MessageBubble: View {
                 if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
               }
               .messageMenu(text: message.content, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
-              .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+              .frame(maxWidth: ChatLayout.bubbleMaxWidth, alignment: .leading)
                 Spacer(minLength: 50)
             }
         }
@@ -448,12 +442,12 @@ struct ToolResultRow: View {
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: failed ? "exclamationmark.circle" : "checkmark.circle")
-                    .font(.system(size: 11))
+                    .font(.system(size: MeepleFont.caption))
                 Text(Self.summary(tool: message.toolName, result: message.content))
                     .lineLimit(expanded ? nil : 2)
                     .textSelection(.enabled)
             }
-            .font(.system(size: 12))
+            .font(.system(size: MeepleFont.small))
             .foregroundStyle(MeepleTheme.muted)
             .padding(.leading, 4)
         }
@@ -491,7 +485,7 @@ struct ToolGroupRow: View {
             if !expandable {
                 HStack(spacing: 6) {
                     Image(systemName: steps.contains(where: \.failed) ? "exclamationmark.circle" : "wrench.and.screwdriver")
-                        .font(.system(size: 11))
+                        .font(.system(size: MeepleFont.caption))
                     Text(steps.count == 1 && !(live && steps[0].isRunning)
                          ? "Used 1 tool · \(ToolSummary.friendly(steps[0].toolName))" : header).lineLimit(1)
                     Spacer(minLength: 0)
@@ -502,7 +496,7 @@ struct ToolGroupRow: View {
                 Button { open.toggle() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: steps.contains(where: \.failed) ? "exclamationmark.circle" : "wrench.and.screwdriver")
-                            .font(.system(size: 11))
+                            .font(.system(size: MeepleFont.caption))
                         Text(header).lineLimit(1)
                         Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
                         Spacer(minLength: 0)
@@ -518,7 +512,7 @@ struct ToolGroupRow: View {
                 }
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: MeepleFont.small))
         .foregroundStyle(MeepleTheme.muted)
         .padding(.leading, 4)
     }
@@ -528,7 +522,7 @@ struct ToolGroupRow: View {
             Button { openStep = openStep == step.id ? nil : step.id } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: step.failed ? "exclamationmark.circle" : (step.isRunning ? "ellipsis.circle" : "checkmark.circle"))
-                        .font(.system(size: 11))
+                        .font(.system(size: MeepleFont.caption))
                     Text(step.line).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                 }
@@ -537,12 +531,12 @@ struct ToolGroupRow: View {
             .buttonStyle(.plain)
             if openStep == step.id {
                 Text(step.result ?? step.label)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .font(.system(size: MeepleFont.caption, design: .monospaced))
                     .lineLimit(30)
                     .textSelection(.enabled)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(MeepleTheme.field))
             }
         }
     }
@@ -593,7 +587,7 @@ struct ApprovalCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             Button { expanded.toggle() } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: good ? "checkmark.shield" : "xmark.shield").font(.system(size: 11))
+                    Image(systemName: good ? "checkmark.shield" : "xmark.shield").font(.system(size: MeepleFont.caption))
                     Text("\(status?.label ?? "") · \(Self.preview(info))")
                         .lineLimit(expanded ? nil : 1)
                         .truncationMode(.tail)
@@ -604,14 +598,14 @@ struct ApprovalCard: View {
             .buttonStyle(.plain)
             if expanded, let info {
                 Text(info.summary)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .font(.system(size: MeepleFont.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(MeepleTheme.field))
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: MeepleFont.small))
         .foregroundStyle(MeepleTheme.muted)
         .padding(.leading, 4)
     }
@@ -620,21 +614,21 @@ struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "lock")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: MeepleFont.caption, weight: .semibold))
                     .foregroundStyle(MeepleTheme.pastel)
                 Text("\(chat.bot.name) wants to use \(friendlyTool)")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: MeepleFont.small, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             Text(Self.preview(info))
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(size: MeepleFont.small, design: .monospaced))
                 .lineLimit(expanded ? 30 : 3)
                 .textSelection(.enabled)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.field))
+                .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(MeepleTheme.field))
             HStack(spacing: 6) {
                 Button { expanded.toggle() } label: {
                     Text(expanded ? "Less" : "Details")
@@ -642,7 +636,7 @@ struct ApprovalCard: View {
                         .contentShape(Rectangle())
                 }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(MeepleTheme.muted)
                 Spacer()
                 Button("Deny") { chat.deny(message.id) }
@@ -655,7 +649,7 @@ struct ApprovalCard: View {
             }
             if expanded, let info {
                 Text(info.summary)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(MeepleTheme.muted)
                     .textSelection(.enabled)
             }
@@ -663,8 +657,8 @@ struct ApprovalCard: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: 520, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.bubble.opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.pastel.opacity(0.55)))
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.bubble.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.pastel.opacity(0.55)))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 4)
     }
@@ -698,7 +692,7 @@ struct CollapsedConversationRow: View {
     }
 
     private func chip(_ name: String, _ bot: Bot?) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if let bot { BotAvatar(bot: bot, size: 20, awake: nil) }
             Text(name).foregroundStyle(MeepleTheme.text.opacity(0.9))
         }
@@ -707,7 +701,7 @@ struct CollapsedConversationRow: View {
     var body: some View {
         VStack(spacing: 14) {
             Text(timeLabel)
-                .font(.system(size: 14))
+                .font(.system(size: MeepleFont.body))
                 .foregroundStyle(MeepleTheme.muted)
             HStack(spacing: 6) {
                 Text("\(convo.count) messages with")
@@ -746,11 +740,11 @@ struct NoticeRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Label(title, systemImage: isLimitNotice ? "pause.circle" : "arrow.triangle.branch")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: MeepleFont.small, weight: .semibold))
                     .foregroundStyle(MeepleTheme.text.opacity(0.75))
                 if let preview {
                     Text(preview)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: MeepleFont.small))
                         .foregroundStyle(MeepleTheme.text.opacity(0.65))
                         .lineLimit(2)
                         .truncationMode(.tail)
@@ -764,9 +758,9 @@ struct NoticeRow: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
-            .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
+            .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
+            .frame(maxWidth: ChatLayout.bubbleMaxWidth, alignment: .leading)
             Spacer(minLength: 50)
         }
     }
@@ -787,7 +781,7 @@ struct BotMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(sender, systemImage: "person.2")
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: MeepleFont.caption, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
             if !text.isEmpty {
                 MarkdownText(text, color: MeepleTheme.text, codeBackground: MeepleTheme.text.opacity(0.08))
@@ -799,7 +793,7 @@ struct BotMessageRow: View {
             }
             if isLong && !expanded {
                 Text("Shortened. Press Ctrl+C to show full bot messages.")
-                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                    .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
             }
         }
         .padding(.horizontal, 12)
@@ -809,9 +803,30 @@ struct BotMessageRow: View {
     }
 }
 
-/// One content width for messages and the message box, so they line up at any window size.
+/// One content width for the header, the messages and the message box, so they line up at any window size.
 enum ChatLayout {
+    /// Widest the column ever gets. Past this the window has given the pane more room than a chat needs,
+    /// and the column is centred instead of stretching.
     static let columnWidth: CGFloat = 1100
+    /// From the pane edge to the column. One number for the header, banners, strips and the message box —
+    /// they used to disagree (18 in the header, 24 everywhere else) and the bot's face visibly overhung.
+    static let gutter: CGFloat = 24
+    /// Longest a bubble gets. A percentage of `columnWidth` meant ~130 characters a line on a big window;
+    /// this is roughly 80, which is where prose stays readable.
+    static let bubbleMaxWidth: CGFloat = 680
+}
+
+/// Puts a view in the chat column: capped at `columnWidth`, offset by `gutter`, centred in the pane.
+struct ChatColumn: ViewModifier {
+    var vertical: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: ChatLayout.columnWidth, alignment: .leading)
+            .padding(.horizontal, ChatLayout.gutter)
+            .padding(.vertical, vertical ?? 0)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
 }
 
 /// Messages waiting for the current reply to finish, shown just above the message box.
@@ -823,9 +838,9 @@ struct QueuedStrip: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(items) { item in
                     HStack(spacing: 6) {
-                        Text("Queued").font(.system(size: 11, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
+                        Text("Queued").font(.system(size: MeepleFont.caption, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
                         Text(item.text.isEmpty ? "\(item.images.count) picture(s)" : item.text)
-                            .font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                            .font(.system(size: MeepleFont.small)).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 4)
                         Button { remove(item.id) } label: {
                             Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
@@ -836,9 +851,8 @@ struct QueuedStrip: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
-            .frame(maxWidth: ChatLayout.columnWidth)
-            .padding(.horizontal, 24)
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.field))
+            .modifier(ChatColumn())
         }
     }
 }

@@ -21,7 +21,7 @@ struct ActivityLogView: View {
         let shown = log.newestFirst(bot: botFilter)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text("Activity Log").font(.system(size: 14, weight: .semibold))
+                Text("Activity Log").font(.system(size: MeepleFont.body, weight: .semibold))
                 Spacer()
                 Picker("Bot", selection: $botFilter) {
                     Text("All bots").tag(UUID?.none)
@@ -33,7 +33,7 @@ struct ActivityLogView: View {
                     .buttonStyle(MeepleQuietButtonStyle())
                     .disabled(log.entries.isEmpty)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, MeepleMetrics.listGutter)
             .frame(height: MeepleMetrics.headerHeight)
             Hairline()
             if shown.isEmpty {
@@ -51,7 +51,7 @@ struct ActivityLogView: View {
                             Hairline()
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, MeepleMetrics.listGutter)
                     .padding(.vertical, 6)
                 }
             }
@@ -69,25 +69,25 @@ struct ActivityLogView: View {
 
     private func row(_ e: ActivityEntry) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon(e)).font(.system(size: 11)).foregroundStyle(MeepleTheme.muted).frame(width: 14)
+            Image(systemName: icon(e)).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted).frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(title(e)).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                    Text(title(e)).font(.system(size: MeepleFont.small, weight: .medium)).lineLimit(1)
                     Text(e.result)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: MeepleFont.caption, weight: .medium))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(highlight(e) ? MeepleTheme.pastel.opacity(0.35) : MeepleTheme.field))
                 }
                 if !e.summary.isEmpty {
-                    Text(e.summary).font(.system(size: 12, design: e.kind == .message ? .default : .monospaced))
+                    Text(e.summary).font(.system(size: MeepleFont.small, design: e.kind == .message ? .default : .monospaced))
                         .foregroundStyle(MeepleTheme.muted).lineLimit(3).textSelection(.enabled)
                 }
                 if let d = e.detail, !d.isEmpty {
-                    Text(d).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted).lineLimit(2)
+                    Text(d).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
-            Text(Self.time.string(from: e.date)).font(.system(size: 11)).foregroundStyle(MeepleTheme.muted).monospacedDigit()
+            Text(Self.time.string(from: e.date)).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted).monospacedDigit()
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 4)

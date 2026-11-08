@@ -10,12 +10,12 @@ struct MentionPicker: View {
     var body: some View {
         let options = Mentions.activeQuery(in: draft).map { Mentions.suggestions(query: $0, among: candidates) } ?? []
         if !options.isEmpty {
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 ForEach(options.prefix(6)) { bot in
                     Button { draft = Mentions.complete(draft, with: bot) } label: {
-                        HStack(spacing: 9) {
+                        HStack(spacing: 8) {
                             BotAvatar(bot: bot, size: 24, awake: nil)
-                            Text(bot.name).font(.system(size: 13.5, weight: .medium))
+                            Text(bot.name).font(.system(size: MeepleFont.field, weight: .medium))
                             Spacer()
                         }
                         .padding(.horizontal, 10).frame(height: 34)
@@ -25,11 +25,9 @@ struct MentionPicker: View {
                 }
             }
             .padding(4)
-            .background(RoundedRectangle(cornerRadius: 12).fill(MeepleTheme.field))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MeepleTheme.hairline))
-            .frame(maxWidth: ChatLayout.columnWidth)
-            .padding(.horizontal, 24)
-            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
+            .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
+            .modifier(ChatColumn())
         }
     }
 }

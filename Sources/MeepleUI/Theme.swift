@@ -18,7 +18,9 @@ public enum MeepleTheme {
     public static let field = dyn(rgb(0x2b2a28), rgb(0xf1efeb))
     public static let hairline = dyn(NSColor(white: 1, alpha: 0.09), NSColor(white: 0, alpha: 0.10))
     public static let text = dyn(rgb(0xece9e2), rgb(0x1f1e1c))
-    public static let muted = dyn(rgb(0x8f8c85), rgb(0x85827b))
+    // Both greys are the lightest that clear 4.5:1 on their own backgrounds at 11pt: 4.56:1 dark field,
+    // 4.75:1 light sidebar. The old pair came in at 3.3–3.7:1 in light mode, under the floor for body text.
+    public static let muted = dyn(rgb(0x94918a), rgb(0x6b6862))
     public static let bubble = dyn(rgb(0x2e2d2a), rgb(0xecebe6))
     /// The only accent: off white, warm dark gray in light mode.
     public static let accent = dyn(rgb(0xe9e6df), rgb(0x2d2c29))
@@ -27,7 +29,9 @@ public enum MeepleTheme {
     public static let pastel = dyn(rgb(0xb9a6f5), rgb(0xbfaef7))
     public static let onPastel = dyn(rgb(0x241c3d), rgb(0x2a2147))
     public static let selection = dyn(NSColor(white: 1, alpha: 0.08), NSColor(white: 0, alpha: 0.07))
-    public static let danger = Color(red: 0xd9 / 255, green: 0x77 / 255, blue: 0x6f / 255)
+    // Light mode needs a deeper red than dark mode does: the old single #d9776f was 2.95:1 on the
+    // light window. Now 4.82:1 dark on a bubble (its tightest), 5.16:1 light.
+    public static let danger = dyn(rgb(0xdc7f77), rgb(0xb04a40))
     /// Face color on a pastel blob.
     public static let face = Color(red: 0x1c / 255, green: 0x1b / 255, blue: 0x19 / 255)
     /// Dark navy for the features on a bot's head (eyes and mouth).
@@ -36,20 +40,56 @@ public enum MeepleTheme {
     public static let lightFace = Color(red: 0xf3 / 255, green: 0xf1 / 255, blue: 0xec / 255)
 }
 
-/// Shared sizes so windows, sheets and chat rows line up. Spacing sticks to a 2/4/6/8/12/16 grid.
+/// Shared sizes so windows, sheets and chat rows line up.
+///
+/// Every value is on one grid — 2, 4, 6, 8, 12, 16, 20 — with 10 kept for compact rows (list items, small
+/// chips, the footer of the quick launcher). Nothing here is a one-off: if a view needs a number that isn't
+/// on this list, the layout is probably the thing that should change.
 public enum MeepleMetrics {
     /// Window and pane title bars (chat header, Activity Log, Team Activity).
     public static let headerHeight: CGFloat = 52
     /// Inside every sheet (New Bot, Edit Bot, routines, groups, connectors).
     public static let sheetInsets = EdgeInsets(top: 16, leading: 22, bottom: 16, trailing: 22)
+    public static let sheetWidth: CGFloat = 440
+    /// The label column in a sheet row. Wide enough for "Message other bots"-length labels at 13pt, and
+    /// shared so every value in a sheet starts on one edge.
+    public static let formLabelWidth: CGFloat = 96
+    public static let wideSheetWidth: CGFloat = 520
+    /// How far a list's content sits from its pane edge. 16 for lists with 10pt rows inside (the numbers
+    /// add up to the same 18pt header gutter the rest of the app uses), 12 for sheets that already have
+    /// their own 22pt inset.
+    public static let listGutter: CGFloat = 16
+    public static let sheetListGutter: CGFloat = 12
     /// Text inside a chat bubble.
     public static let bubbleH: CGFloat = 12
     public static let bubbleV: CGFloat = 8
     public static let bubbleRadius: CGFloat = 16
+    /// List rows in the sidebar and the quick launcher's picker.
+    public static let rowRadius: CGFloat = 10
     /// Cards (approval, notice, composer, mention list).
     public static let cardRadius: CGFloat = 12
-    /// Small controls and fields.
+    /// Floating panels that are their own little window (the quick launcher).
+    public static let panelRadius: CGFloat = 14
+    /// Small controls and fields: search fields, text fields in sheets, list rows.
     public static let controlRadius: CGFloat = 8
+    /// Buttons and hover labels. Deliberately tighter than a field.
+    public static let buttonRadius: CGFloat = 6
+}
+
+/// Text sizes, so nothing in the app is a half point off its neighbour.
+public enum MeepleFont {
+    /// 11.5 — section labels, captions, muted metadata.
+    public static let caption: CGFloat = 11.5
+    /// 12 — secondary rows: tool lines, search snippets, schedules.
+    public static let small: CGFloat = 12
+    /// 12.5 — row titles and short body text in panels.
+    public static let row: CGFloat = 12.5
+    /// 13 — field text, card titles.
+    public static let field: CGFloat = 13
+    /// 14 — bot names, buttons, chat bubbles.
+    public static let body: CGFloat = 14
+    /// 15 — sheet titles, empty-state headlines.
+    public static let title: CGFloat = 15
 }
 
 /// A 1pt line in the hairline color.
@@ -79,8 +119,8 @@ public struct MeepleButtonStyle: ButtonStyle {
                 .padding(.horizontal, 12)
                 .frame(height: 24)
                 .foregroundStyle(primary ? MeepleTheme.onAccent : MeepleTheme.text)
-                .background(RoundedRectangle(cornerRadius: 5).fill(primary ? MeepleTheme.accent : MeepleTheme.field))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(primary ? .clear : MeepleTheme.hairline))
+                .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(primary ? MeepleTheme.accent : MeepleTheme.field))
+                .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).strokeBorder(primary ? .clear : MeepleTheme.hairline))
                 .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
                 .contentShape(Rectangle())
         }
@@ -100,7 +140,7 @@ public struct MeepleQuietButtonStyle: ButtonStyle {
                 .padding(.horizontal, 8)
                 .frame(height: 24)
                 .foregroundStyle(hover ? MeepleTheme.text : MeepleTheme.muted)
-                .background(RoundedRectangle(cornerRadius: 5).fill(hover || configuration.isPressed ? MeepleTheme.selection : .clear))
+                .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(hover || configuration.isPressed ? MeepleTheme.selection : .clear))
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
         }

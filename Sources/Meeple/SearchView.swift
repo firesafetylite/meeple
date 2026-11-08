@@ -25,7 +25,7 @@ struct SearchView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(MeepleTheme.muted)
                 TextField("Search all chats and bot names", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.system(size: MeepleFont.body))
                     .focused($focused)
                     .onSubmit { if let first = sections.first { open(first.target) } }
                 if !query.isEmpty {
@@ -35,7 +35,7 @@ struct SearchView: View {
                         .buttonStyle(.plain).foregroundStyle(MeepleTheme.muted)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, MeepleMetrics.listGutter)
             .frame(height: 48)
             Hairline()
             content
@@ -72,7 +72,7 @@ struct SearchView: View {
                     }
                     if count >= ChatSearch.defaultLimit {
                         Text("Showing the newest \(ChatSearch.defaultLimit) results. Add words to narrow it down.")
-                            .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                            .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                             .padding(14)
                     }
                 }
@@ -90,15 +90,15 @@ struct SearchView: View {
 
     private func header(_ s: ChatSearch.Section) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: s.isGroup ? "person.3" : "person").font(.system(size: 10.5))
-            Text(s.title).font(.system(size: 11.5, weight: .semibold))
-            Text("\(s.hits.count)").font(.system(size: 10.5, weight: .medium))
+            Image(systemName: s.isGroup ? "person.3" : "person").font(.system(size: MeepleFont.caption))
+            Text(s.title).font(.system(size: MeepleFont.caption, weight: .semibold))
+            Text("\(s.hits.count)").font(.system(size: MeepleFont.caption, weight: .medium))
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Capsule().fill(MeepleTheme.pastel.opacity(0.3)))
             Spacer()
         }
         .foregroundStyle(MeepleTheme.muted)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, MeepleMetrics.listGutter)
         .padding(.vertical, 6)
         .background(MeepleTheme.sidebar)
     }
@@ -107,13 +107,13 @@ struct SearchView: View {
         Button { open(section.target) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(hit.speaker).font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
-                    Text(highlighted(hit.snippet)).font(.system(size: 12.5)).lineLimit(2)
+                    Text(hit.speaker).font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                    Text(highlighted(hit.snippet)).font(.system(size: MeepleFont.small)).lineLimit(2)
                 }
                 Spacer(minLength: 8)
-                Text(Self.time.string(from: hit.date)).font(.system(size: 11)).foregroundStyle(MeepleTheme.muted).monospacedDigit()
+                Text(Self.time.string(from: hit.date)).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted).monospacedDigit()
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, MeepleMetrics.listGutter)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
@@ -126,7 +126,7 @@ struct SearchView: View {
         guard !q.isEmpty, let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]),
               let lower = AttributedString.Index(r.lowerBound, within: out),
               let upper = AttributedString.Index(r.upperBound, within: out) else { return out }
-        out[lower..<upper].font = .system(size: 12.5, weight: .semibold)
+        out[lower..<upper].font = .system(size: MeepleFont.small, weight: .semibold)
         out[lower..<upper].backgroundColor = MeepleTheme.pastel.opacity(0.35)
         return out
     }

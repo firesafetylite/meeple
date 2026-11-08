@@ -12,7 +12,7 @@ struct TeamActivityPanel: View {
         let recent = Array(router.log.suffix(60).reversed())
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Team Activity").font(.system(size: 14, weight: .semibold))
+                Text("Team Activity").font(.system(size: MeepleFont.body, weight: .semibold))
                 Spacer()
                 Button { hidden = true } label: { Image(systemName: "sidebar.right") }
                     .buttonStyle(MeepleQuietButtonStyle())
@@ -23,7 +23,7 @@ struct TeamActivityPanel: View {
             Hairline()
             if recent.isEmpty {
                 Text("No messages between bots yet.")
-                    .font(.system(size: 12))
+                    .font(.system(size: MeepleFont.small))
                     .foregroundStyle(MeepleTheme.muted)
                     .padding(16)
                 Spacer()
@@ -48,19 +48,19 @@ private struct ActivityRow: View {
     let bot: Bot?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 9) {
+        HStack(alignment: .top, spacing: 8) {
             if let bot { BotAvatar(bot: bot, size: 24) } else {
                 MascotFace(size: 24)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(headline).font(.system(size: 12.5)).lineLimit(1)
+                    Text(headline).font(.system(size: MeepleFont.small)).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(message.date, style: .time)
-                        .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                        .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 }
                 Text(message.text)
-                    .font(.system(size: 12))
+                    .font(.system(size: MeepleFont.small))
                     .foregroundStyle(message.kind == .blocked ? MeepleTheme.danger : MeepleTheme.muted)
                     .lineLimit(2)
             }
@@ -71,11 +71,11 @@ private struct ActivityRow: View {
     private var headline: AttributedString {
         if message.kind == .blocked {
             var s = AttributedString("Stopped")
-            s.font = .system(size: 12.5, weight: .semibold)
+            s.font = .system(size: MeepleFont.small, weight: .semibold)
             return s
         }
-        var a = AttributedString(message.fromName); a.font = .system(size: 12.5, weight: .semibold)
-        var b = AttributedString(message.toName); b.font = .system(size: 12.5, weight: .semibold)
+        var a = AttributedString(message.fromName); a.font = .system(size: MeepleFont.small, weight: .semibold)
+        var b = AttributedString(message.toName); b.font = .system(size: MeepleFont.small, weight: .semibold)
         return a + AttributedString(" to ") + b
     }
 }

@@ -55,7 +55,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Text("Works with any key for the API address below. It is stored in a private file in Meeple's data folder that only your Mac user can read, so macOS never asks for your password.")
+                Text("Works with any key for the API address below.\n\nIt is stored in a private file in Meeple's data folder that only your Mac user can read, so macOS never asks for your password.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("API address and model") {
@@ -76,9 +76,9 @@ struct SettingsView: View {
                 Picker("Thinking", selection: $thinking) {
                     ForEach(ThinkingLevel.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Text("Auto thinks more for long or tool-using requests and less for quick chat. Only models that support a reasoning setting use it; others ignore it.")
+                Text("Auto thinks more for long or tool-using requests, and less for quick chat.\n\nOnly models that support a reasoning setting use it; others ignore it.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Any OpenAI-compatible API works, for example https://api.openai.com/v1, a local server like http://localhost:11434/v1, or xAI. Meeple adds /chat/completions to the address. Leave the address empty to use xAI.")
+                Text("Any OpenAI-compatible API works: https://api.openai.com/v1, a local server like http://localhost:11434/v1, or xAI. Meeple adds /chat/completions to the address.\n\nLeave the address empty to use xAI.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Save") {
                     do { try model.updateSettings(model: modelName, baseURL: baseURL, thinkingLevel: thinking); status = "Settings saved." }
@@ -154,7 +154,7 @@ struct SettingsView: View {
                     .foregroundStyle(model.settings.alwaysAllowAll ? MeepleTheme.danger : Color.secondary)
                 ForEach(model.settings.alwaysAllow.sorted(), id: \.self) { name in
                     HStack {
-                        Text(name).font(.system(size: 12, design: .monospaced))
+                        Text(name).font(.system(size: MeepleFont.small, design: .monospaced))
                         Spacer()
                         Button("Ask again") { try? model.setAlwaysAllow(tool: name, false) }
                     }
@@ -216,7 +216,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
+        .frame(width: MeepleMetrics.wideSheetWidth)
         .padding(.vertical, 8)
         .onAppear {
             modelName = model.settings.model

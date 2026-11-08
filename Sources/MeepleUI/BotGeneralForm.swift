@@ -10,7 +10,7 @@ public struct FormGroup<Content: View>: View {
         VStack(spacing: 0) {
             _VariadicView.Tree(DividedLayout()) { content }
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.field))
     }
 }
 
@@ -24,7 +24,7 @@ struct DividedLayout: _VariadicView_MultiViewRoot {
     }
 }
 
-/// One row: label on the left (84pt), value on the right.
+/// One row: label on the left (`formLabelWidth`), value on the right.
 /// Pickers pass `leading: true` so they start right after the label, and `firstLineHeight`
 /// (their first row's height) so the label sits beside that first row instead of floating mid-grid.
 public struct FormRow<Value: View>: View {
@@ -41,7 +41,7 @@ public struct FormRow<Value: View>: View {
     public var body: some View {
         HStack(alignment: firstLineHeight == nil ? .center : .top, spacing: 12) {
             Text(label).foregroundStyle(MeepleTheme.text)
-                .frame(width: 84, height: firstLineHeight, alignment: .leading)
+                .frame(width: MeepleMetrics.formLabelWidth, height: firstLineHeight, alignment: .leading)
             value.frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
         }
         .padding(.horizontal, 12).padding(.vertical, firstLineHeight == nil ? 6 : 8)
@@ -81,9 +81,9 @@ public struct SwitchRow: View {
     }
     public var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(MeepleTheme.text)
-                Text(caption).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                Text(caption).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
             }
         }
         .toggleStyle(MeepleSwitchStyle())
@@ -139,8 +139,8 @@ public struct MeepleIconPicker: View {
             Button { icon = MeepleIcon(body: b, eyes: current.eyes).string } label: {
                 BotAvatar(colorHex: colorHex, icon: MeepleIcon(body: b).string, size: 24)
                     .frame(width: PickerGrid.cell, height: PickerGrid.cell)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(selected ? MeepleTheme.selection : .clear))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(selected ? MeepleTheme.selection : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).strokeBorder(selected ? MeepleTheme.pastel : .clear, lineWidth: 1.5))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -270,7 +270,7 @@ public struct BotGeneralForm<Extra: View>: View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
                 BotAvatar(colorHex: colorHex, icon: icon, size: 52)
-                Text(title).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.system(size: MeepleFont.title, weight: .semibold))
             }
             FormGroup {
                 FormRow("Name") {
@@ -300,12 +300,12 @@ public struct BotGeneralForm<Extra: View>: View {
 
     @ViewBuilder private var teammateRows: some View {
         if otherBots.isEmpty {
-            Text("No other bots yet.").font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+            Text("No other bots yet.").font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("It may hand tasks to these bots and get one reply.")
-                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                    .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 ForEach(otherBots) { other in
                     Toggle(isOn: Binding(
                         get: { teammates.contains(other.id) },

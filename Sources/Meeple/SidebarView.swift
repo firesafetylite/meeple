@@ -28,12 +28,12 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 14)
             Text("Bots")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: MeepleFont.caption, weight: .semibold))
                 .foregroundStyle(MeepleTheme.muted)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 10)
                 .padding(.bottom, 6)
             ScrollView {
-                VStack(spacing: 1) {
+                VStack(spacing: 2) {
                     ForEach(visibleBots) { bot in
                         BotRow(bot: bot, chat: model.chat(for: bot.id), selected: model.selectedGroupID == nil && bot.id == model.selectedBotID) { model.select(bot.id) }
                             .contextMenu {
@@ -55,7 +55,7 @@ struct SidebarView: View {
                     }
                     if !model.groups.isEmpty {
                         Text("Group Chats")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: MeepleFont.caption, weight: .semibold))
                             .foregroundStyle(MeepleTheme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 6)
@@ -80,7 +80,7 @@ struct SidebarView: View {
 
     /// Always-visible actions at the bottom, so they never scroll away behind a long list.
     private var footer: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 2) {
             Hairline().padding(.bottom, 6)
             FooterRow(icon: "list.bullet.rectangle", title: "Activity Log", help: "Tool runs, approvals and bot messages (⇧⌘L)") {
                 openWindow(id: "activity")
@@ -97,7 +97,7 @@ struct SidebarView: View {
 
     private var search: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12))
+            Image(systemName: "magnifyingglass").font(.system(size: MeepleFont.small))
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
                 .foregroundStyle(MeepleTheme.text)
@@ -105,7 +105,7 @@ struct SidebarView: View {
         .foregroundStyle(MeepleTheme.muted)
         .padding(.horizontal, 8)
         .frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: 6).fill(MeepleTheme.selection))
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius).fill(MeepleTheme.selection))
     }
 }
 
@@ -118,7 +118,7 @@ struct LiveBotAvatar: View {
         let busy = chat.isStreaming || chat.isWaitingForApproval || model.groupTypingBots.contains(bot.id)
         BotAvatar(bot: bot, size: 36, awake: busy)
             .overlay(alignment: .bottomTrailing) {
-                StatusDot(awake: busy, size: 9)
+                StatusDot(awake: busy, size: 8)
                     .overlay(Circle().strokeBorder(MeepleTheme.sidebar, lineWidth: 2))
                     .offset(x: 3, y: 3)
             }
@@ -137,7 +137,7 @@ struct BotRow: View {
             HStack(spacing: 12) {
                 if let chat { LiveBotAvatar(bot: bot, chat: chat) } else { BotAvatar(bot: bot, size: 36, awake: false) }
                 Text(bot.name)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: MeepleFont.body, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundStyle(MeepleTheme.text)
@@ -159,7 +159,7 @@ struct BotRow: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 54)
-            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.rowRadius).fill(selected ? MeepleTheme.selection : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -179,16 +179,17 @@ struct FooterRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 9) {
-                Image(systemName: icon).font(.system(size: 14)).frame(width: 36)
-                Text(title).font(.system(size: 14, weight: .medium))
+            // 10 + 36 + 12 puts the label at 58pt, the same edge as a bot's name (BotRow: 10 + avatar 36 + 12).
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: MeepleFont.body)).frame(width: 36)
+                Text(title).font(.system(size: MeepleFont.body, weight: .medium))
                 Spacer()
             }
             .foregroundStyle(selected ? MeepleTheme.text : MeepleTheme.muted)
             .opacity(enabled ? 1 : 0.5)
             .padding(.horizontal, 10)
             .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.rowRadius).fill(selected ? MeepleTheme.selection : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -253,7 +254,7 @@ struct GroupRow: View {
                 let members = group.memberIDs.compactMap { id in bots.first { $0.id == id } }
                 if let chat { LiveGroupCluster(members: members, chat: chat) } else { GroupAvatarCluster(members: members) }
                 Text(group.name)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: MeepleFont.body, weight: .medium))
                     .lineLimit(1)
                     .foregroundStyle(MeepleTheme.text)
                 Spacer(minLength: 4)
@@ -266,7 +267,7 @@ struct GroupRow: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 54)
-            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? MeepleTheme.selection : .clear))
+            .background(RoundedRectangle(cornerRadius: MeepleMetrics.rowRadius).fill(selected ? MeepleTheme.selection : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

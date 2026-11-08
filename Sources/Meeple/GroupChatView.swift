@@ -30,7 +30,7 @@ struct GroupChatView: View {
                     Spacer()
                     Button("Resume All") { model.resumeAll() }.buttonStyle(MeepleButtonStyle())
                 }
-                .font(.system(size: 12.5))
+                .font(.system(size: MeepleFont.small))
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 .background(MeepleTheme.field)
                 Hairline()
@@ -57,10 +57,10 @@ struct GroupChatView: View {
                     BotAvatar(bot: member, size: 26, awake: chat.typing.contains(member.id))
                 }
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(chat.group.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(chat.group.name).font(.system(size: MeepleFont.body, weight: .semibold)).lineLimit(1)
                 Text(chat.members.map(\.name).joined(separator: ", "))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: MeepleFont.caption))
                     .foregroundStyle(MeepleTheme.muted)
                     .lineLimit(1)
             }
@@ -69,8 +69,8 @@ struct GroupChatView: View {
                 .buttonStyle(MeepleQuietButtonStyle())
                 .help("Rename the group or change who is in it")
         }
-        .padding(.horizontal, 18)
         .frame(height: MeepleMetrics.headerHeight)
+        .modifier(ChatColumn())
     }
 
     private var messagesList: some View {
@@ -79,7 +79,7 @@ struct GroupChatView: View {
                 LazyVStack(spacing: 0) {
                     if chat.messages.isEmpty {
                         VStack(spacing: 6) {
-                            Text("Say something to the group").font(.system(size: 14, weight: .semibold))
+                            Text("Say something to the group").font(.system(size: MeepleFont.body, weight: .semibold))
                             Text("Name a bot to talk to just that one, or say \"everyone\" to hear from all.")
                                 .multilineTextAlignment(.center)
                                 .foregroundStyle(MeepleTheme.muted)
@@ -114,10 +114,7 @@ struct GroupChatView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .frame(maxWidth: ChatLayout.columnWidth)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity)
+                .modifier(ChatColumn(vertical: 20))
             }
             .onChange(of: chat.messages) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: chat.typing) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
@@ -132,14 +129,14 @@ struct GroupChatView: View {
                 if let problem = chat.attachImage(data: data) { model.errorMessage = problem }
             }
             Button { chat.draft += (chat.draft.isEmpty || chat.draft.hasSuffix(" ")) ? "@" : " @" } label: {
-                Image(systemName: "at").font(.system(size: 13, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                Image(systemName: "at").font(.system(size: MeepleFont.field, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                     .frame(width: 22, height: 26)
             }
             .buttonStyle(.plain)
             .help("Mention a bot: only the bots you @ will answer")
             TextField("Message \(chat.group.name)  (@ to pick bots)", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: MeepleFont.body))
                 .lineLimit(1...6)
                 .padding(.vertical, 4)
                 .onSubmit { chat.sendDraft() }
@@ -168,16 +165,14 @@ struct GroupChatView: View {
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
         .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
-        .frame(maxWidth: ChatLayout.columnWidth)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 18)
+        .modifier(ChatColumn(vertical: 0))
+        .padding(.bottom, 16)
         .padding(.top, 4)
-        .frame(maxWidth: .infinity)
     }
 
     private func roundIcon(_ name: String) -> some View {
         Image(systemName: name)
-            .font(.system(size: 12, weight: .bold))
+            .font(.system(size: MeepleFont.small, weight: .bold))
             .foregroundStyle(MeepleTheme.onAccent)
             .frame(width: 26, height: 26)
             .background(Circle().fill(MeepleTheme.accent))
@@ -213,11 +208,11 @@ struct GroupMessageRow: View {
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
                 .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
-                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .trailing)
+                .frame(maxWidth: ChatLayout.bubbleMaxWidth, alignment: .trailing)
             }
         } else if message.isUser {
             Text(message.text)
-                .font(.system(size: 12.5))
+                .font(.system(size: MeepleFont.small))
                 .foregroundStyle(MeepleTheme.danger)
                 .frame(maxWidth: .infinity)
         } else {
@@ -227,10 +222,10 @@ struct GroupMessageRow: View {
                 } else {
                     Color.clear.frame(width: 24, height: 24)
                 }
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     if showSender {
                         Text(message.senderName)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: MeepleFont.caption, weight: .semibold))
                             .foregroundStyle(MeepleTheme.muted)
                             .padding(.leading, 4)
                     }
@@ -239,7 +234,7 @@ struct GroupMessageRow: View {
                     if !message.text.isEmpty || message.isError || (message.forwarded == nil && !message.hasAttachments) {
                     Group {
                         if message.isError {
-                            Text(message.text).font(.system(size: 14)).foregroundStyle(MeepleTheme.danger)
+                            Text(message.text).font(.system(size: MeepleFont.body)).foregroundStyle(MeepleTheme.danger)
                         } else {
                             MarkdownText(message.text, color: ink, codeBackground: ink.opacity(0.10), mentions: mentionNames)
                         }
@@ -251,7 +246,7 @@ struct GroupMessageRow: View {
                     if let emoji = message.reaction { ReactionBadge(emoji: emoji) { onReact?(emoji) } }
                 }
                 .messageMenu(text: message.text, reaction: message.reaction, onReact: onReact, onReply: onReply, forward: forward)
-                .frame(maxWidth: ChatLayout.columnWidth * 0.8, alignment: .leading)
+                .frame(maxWidth: ChatLayout.bubbleMaxWidth, alignment: .leading)
                 Spacer(minLength: 50)
             }
         }
@@ -278,16 +273,16 @@ struct GroupEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(editingID == nil ? "New Group Chat" : "Edit Group").font(.system(size: 15, weight: .semibold))
+            Text(editingID == nil ? "New Group Chat" : "Edit Group").font(.system(size: MeepleFont.title, weight: .semibold))
             VStack(alignment: .leading, spacing: 4) {
-                Text("Name").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                Text("Name").font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                 TextField("Planning crew", text: $name)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 10).frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(MeepleTheme.field))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(MeepleTheme.hairline))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(MeepleTheme.field))
+                    .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).strokeBorder(MeepleTheme.hairline))
             }
-            Text("Bots in the group (pick at least two)").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+            Text("Bots in the group (pick at least two)").font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.muted)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(model.bots) { bot in
@@ -297,13 +292,13 @@ struct GroupEditorSheet: View {
                         } label: {
                             HStack(spacing: 10) {
                                 BotAvatar(bot: bot, size: 28, awake: nil)
-                                Text(bot.name).font(.system(size: 14))
+                                Text(bot.name).font(.system(size: MeepleFont.body))
                                 Spacer()
                                 Image(systemName: picked.contains(bot.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(picked.contains(bot.id) ? MeepleTheme.pastel : MeepleTheme.muted)
                             }
                             .padding(.horizontal, 8).frame(height: 40)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(picked.contains(bot.id) ? MeepleTheme.selection : .clear))
+                            .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(picked.contains(bot.id) ? MeepleTheme.selection : .clear))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -312,7 +307,7 @@ struct GroupEditorSheet: View {
             }
             .frame(minHeight: 120, maxHeight: 300)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Bots reply").font(.system(size: 11.5, weight: .medium)).foregroundStyle(MeepleTheme.muted)
+                Text("Bots reply").font(.system(size: MeepleFont.caption, weight: .medium)).foregroundStyle(MeepleTheme.muted)
                 Picker("Bots reply", selection: $replyMode) {
                     Text("Only when relevant").tag(GroupReplyMode.relevant)
                     Text("Every bot").tag(GroupReplyMode.everyone)
@@ -325,9 +320,9 @@ struct GroupEditorSheet: View {
                      : replyMode == .relevant
                      ? "The bot you name, or the one the message is for, answers. Say \"everyone\" to hear from all."
                      : "Every bot answers each message.")
-                    .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                    .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Reply style").font(.system(size: 12.5)).padding(.top, 4)
+                Text("Reply style").font(.system(size: MeepleFont.small)).padding(.top, 4)
                 Picker("Reply style", selection: $replyStyle) {
                     Text("Think first, then take turns").tag(GroupReplyStyle.thinkThenTalk)
                     Text("All at once").tag(GroupReplyStyle.allAtOnce)
@@ -339,7 +334,7 @@ struct GroupEditorSheet: View {
                      : replyStyle == .thinkThenTalk
                      ? "When several bots could answer, each plans quietly first. Then the ones with something to add speak one at a time, building on earlier replies or staying quiet."
                      : "When several bots answer, they all write at once, each with its own take.")
-                    .font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                    .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if model.bots.count < 2 {
@@ -366,7 +361,7 @@ struct GroupEditorSheet: View {
             }
         }
         .padding(MeepleMetrics.sheetInsets)
-        .frame(width: 380)
+        .frame(width: MeepleMetrics.sheetWidth)
         .background(MeepleTheme.window)
         .onAppear {
             if let id = editingID, let g = model.groups.first(where: { $0.id == id }) {

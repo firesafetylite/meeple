@@ -114,7 +114,7 @@ struct MessageMenuContent: View {
                 if showForward {
                     let targets = forward.targets()
                     if targets.isEmpty {
-                        Text("No other chats yet.").font(.system(size: 12)).foregroundStyle(MeepleTheme.muted).padding(.leading, 38).padding(.vertical, 4)
+                        Text("No other chats yet.").font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted).padding(.leading, 38).padding(.vertical, 4)
                     }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
@@ -128,7 +128,7 @@ struct MessageMenuContent: View {
                     }
                     .frame(maxHeight: 220)
                     if let forwardProblem {
-                        Text(forwardProblem).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.danger).padding(.leading, 6)
+                        Text(forwardProblem).font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.danger).padding(.leading, 6)
                     }
                 }
             }
@@ -153,8 +153,8 @@ struct MessageMenuContent: View {
     private func row(_ title: String, _ icon: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 14)).frame(width: 22)
-                Text(title).font(.system(size: 14, weight: .medium))
+                Image(systemName: icon).font(.system(size: MeepleFont.body)).frame(width: 22)
+                Text(title).font(.system(size: MeepleFont.body, weight: .medium))
                 Spacer()
             }
             .foregroundStyle(MeepleTheme.text)
@@ -176,7 +176,7 @@ struct ReactionBadge: View {
     var body: some View {
         Button { remove?() } label: {
             Text(emoji)
-                .font(.system(size: 13))
+                .font(.system(size: MeepleFont.field))
                 .padding(.horizontal, 8)
                 .frame(height: 22)
                 .background(Capsule().fill(MeepleTheme.field))
@@ -195,7 +195,7 @@ struct ReplyQuoteBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ReplyWho(quote: quote, bot: bot, size: 16, font: 12)
-            Text(quote.text).font(.system(size: 12)).lineLimit(2).foregroundStyle(MeepleTheme.muted)
+            Text(quote.text).font(.system(size: MeepleFont.small)).lineLimit(2).foregroundStyle(MeepleTheme.muted)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -212,7 +212,7 @@ struct ReplyWho: View {
     var font: CGFloat
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if let bot { BotAvatar(bot: bot, size: size, awake: nil) }
             Text(quote.name)
                 .font(.system(size: font, weight: .semibold))
@@ -231,9 +231,9 @@ struct ReplyStrip: View {
     var body: some View {
         if let quote {
             HStack(spacing: 8) {
-                Image(systemName: "arrowshape.turn.up.left").font(.system(size: 11)).foregroundStyle(MeepleTheme.muted)
+                Image(systemName: "arrowshape.turn.up.left").font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
                 ReplyWho(quote: quote, bot: bot, size: 16, font: 12)
-                Text(quote.text).font(.system(size: 12)).foregroundStyle(MeepleTheme.muted).lineLimit(1)
+                Text(quote.text).font(.system(size: MeepleFont.small)).foregroundStyle(MeepleTheme.muted).lineLimit(1)
                 Spacer(minLength: 8)
                 Button(action: cancel) {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(MeepleTheme.muted)
@@ -242,10 +242,8 @@ struct ReplyStrip: View {
                 .buttonStyle(.plain)
                 .help("Cancel reply")
             }
-            .frame(maxWidth: ChatLayout.columnWidth)
-            .padding(.horizontal, 36)
+            .modifier(ChatColumn())
             .padding(.top, 8)
-            .frame(maxWidth: .infinity)
         }
     }
 }

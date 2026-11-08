@@ -118,7 +118,7 @@ public struct MarkdownText: View {
                         Text(t).font(.system(size: size - 1.5, design: .monospaced)).fixedSize(horizontal: true, vertical: false)
                             .padding(10)
                     }
-                    .background(RoundedRectangle(cornerRadius: 8).fill(codeBackground))
+                    .background(RoundedRectangle(cornerRadius: MeepleMetrics.controlRadius).fill(codeBackground))
                 case .rule:
                     Rectangle().fill(color.opacity(0.25)).frame(height: 1).padding(.vertical, 4)
                 }
