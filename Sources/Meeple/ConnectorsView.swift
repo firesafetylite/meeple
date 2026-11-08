@@ -117,6 +117,9 @@ private struct ConnectorRow: View {
     }
 }
 
+/// Wraps a connector id so `.sheet(item:)` can present on it.
+private struct SignInTarget: Identifiable { let id: UUID }
+
 struct AddConnectorSheet: View {
     @EnvironmentObject var model: AppModel
     let github: Bool
@@ -126,6 +129,9 @@ struct AddConnectorSheet: View {
     @State private var url = ""
     @State private var token = ""
     @State private var error: String?
+    @State private var creating = false
+    /// Set once the connector exists, which is when the sign-in sheet can be shown for it.
+    @State private var signInTarget: UUID?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -144,7 +150,7 @@ struct AddConnectorSheet: View {
                         if github {
                             // Signing in creates the connector, so the token field is the fallback for
                             // people whose org blocks OAuth apps but allows PATs.
-                            FormRow("Token (instead)") {
+                            FormRow("Token") {
                                 SecureField("", text: $token, prompt: Text("Personal access token"))
                                     .textFieldStyle(.plain).multilineTextAlignment(.trailing)
                             }
@@ -157,6 +163,19 @@ struct AddConnectorSheet: View {
                     }
                 }
             }
+            if github {
+                // Signing in is the primary way in; the token field below it is the fallback, so it gets the
+                // prominent button while "Add" handles the token path.
+                Button {
+                    signIn()
+                } label: {
+                    Label("Sign in with GitHub", systemImage: "person.badge.key")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(MeepleButtonStyle())
+                .controlSize(.large)
+                .disabled(creating)
+            }
             if let error { Text(error).foregroundStyle(MeepleTheme.danger).font(.callout).frame(maxWidth: .infinity, alignment: .leading) }
             SheetFooter(primaryTitle: "Add", primaryDisabled: github ? token.isEmpty : (name.isEmpty || url.isEmpty),
                         onCancel: { dismiss() }, onPrimary: add)
@@ -164,8 +183,25 @@ struct AddConnectorSheet: View {
         .padding(MeepleMetrics.sheetInsets)
         .frame(width: 420)
         .frame(minHeight: 300, idealHeight: 460, maxHeight: 640)
+        .sheet(item: Binding(get: { signInTarget.map(SignInTarget.init) },
+                             set: { if $0 == nil { signInTarget = nil } })) { target in
+            GitHubSignInSheet(manager: manager, connectorID: target.id,
+                              onFinish: { dismiss() })
+        }
         .background(MeepleTheme.window)
         .foregroundStyle(MeepleTheme.text)
+    }
+
+    /// Creates the connector, then opens the sign-in sheet for it. If sign-in is cancelled the connector
+    /// stays, without a token, so the user can paste one instead rather than starting over.
+    private func signIn() {
+        creating = true
+        defer { creating = false }
+        do {
+            let ids = model.bots.map(\.id)
+            let c = try manager.addGitHub(token: nil, allowedBotIDs: ids)
+            signInTarget = c.id
+        } catch let e { error = e.localizedDescription }
     }
 
     private func add() {
@@ -188,6 +224,8 @@ struct AddConnectorSheet: View {
 struct GitHubSignInSheet: View {
     @ObservedObject var manager: ConnectorManager
     let connectorID: UUID
+    /// Called when the user is done, so a parent sheet can close too.
+    var onFinish: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -252,6 +290,7 @@ struct GitHubSignInSheet: View {
                 Button(phase == .done ? "Done" : "Cancel") {
                     task?.cancel()
                     dismiss()
+                    onFinish?()
                 }
                 .buttonStyle(MeepleButtonStyle())
                 .keyboardShortcut(.cancelAction)
