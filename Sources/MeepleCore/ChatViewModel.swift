@@ -275,17 +275,24 @@ public final class ChatViewModel: ObservableObject {
             }
             out.append(m)
         }
+        // A manual /compact wins: those messages are dropped and the summary stands in for them, whether or
+        // not the conversation is near the limit. Done first, so the automatic pass below measures what's
+        // actually left.
+        var shaped = Array(out.dropFirst())   // the system prompt is never folded
+        if let summary = foldingSummary, !compactedMessageIDs.isEmpty {
+            shaped = shaped.filter { !compactedMessageIDs.contains($0.id) }
+            var note = ChatMessage(role: .system, content: summary)
+            note.kind = .text
+            shaped.insert(note, at: 0)
+        }
         // Last, after every per-message change, so the sizes measured are the sizes actually sent.
         // Only fires near the model's window; see ChatCompaction.
-        let shaped = Array(out.dropFirst())   // the system prompt is never folded
         let compacted = ChatCompaction.compact(shaped, contextWindowTokens: contextWindowTokens)
-        if compacted.folded > 0 {
-            lastCompaction = compacted
-            var all = [out[0]]
-            all.append(contentsOf: compacted.messages)
-            return ImageStore.forSending(all, folder: imagesFolder)
-        }
-        return ImageStore.forSending(out, folder: imagesFolder)
+        if compacted.folded > 0 { lastCompaction = compacted }
+        // `shaped`, not `out`: returning `out` here quietly undid a manual /compact whenever the automatic
+        // pass had nothing to do, so the command answered but the prompt was unchanged.
+        let final = compacted.folded > 0 ? compacted.messages : shaped
+        return ImageStore.forSending([out[0]] + final, folder: imagesFolder)
     }
 
     /// The model's context window, used only to decide when to compact. AppModel sets it from what the
@@ -294,6 +301,42 @@ public final class ChatViewModel: ObservableObject {
 
     /// What the last request had to fold, for the chat to show a line about it. Nil when nothing was folded.
     @Published public private(set) var lastCompaction: ChatCompaction.Result?
+
+    // MARK: Slash commands
+
+    /// Runs a chat command and answers in the transcript. Local and synchronous: no request is made, so a
+    /// command works offline and while the model is unreachable.
+    public func run(_ command: ChatCommand) {
+        switch command {
+        case .compact:
+            compactNow()
+        }
+        persist()
+    }
+
+    /// Folds older messages immediately, whether or not the conversation is near the limit. Returns what it
+    /// did, so the caller (and tests) can check without reading the transcript.
+    @discardableResult
+    public func compactNow() -> (folded: Int, kept: Int) {
+        // Measured against a window of 1 so the normal threshold never applies: this is the user asking,
+        // and answering "nothing to do" because it's only at 60% would ignore them.
+        let history = messages.filter { !$0.isError && $0.kind == .text }
+        let forced = ChatCompaction.compact(history, contextWindowTokens: 1, triggerShare: 1, keepRecent: 6)
+        if forced.folded > 0 {
+            // Fold in place: the transcript keeps the trimmed messages behind the summary line, so nothing
+            // the user can see disappears, but requestMessages() sends the trimmed set from here on.
+            compactedMessageIDs = Set(history.prefix(forced.folded).map(\.id))
+            foldingSummary = forced.summary
+        }
+        let kept = history.count - forced.folded
+        messages.append(ChatMessage(role: .assistant, content: ChatCommand.compact.reply(folded: forced.folded, kept: kept)))
+        return (forced.folded, kept)
+    }
+
+    /// Messages the user asked to fold out of the prompt. Kept in the transcript, skipped by requestMessages.
+    @Published public private(set) var compactedMessageIDs: Set<UUID> = []
+    /// The summary that replaced them, sent as the first message after the system prompt.
+    @Published public private(set) var foldingSummary: String?
 
     // MARK: Replies and reactions
 
@@ -361,6 +404,16 @@ public final class ChatViewModel: ObservableObject {
         }
         guard !isPaused else {
             lastError = pauseReason == nil ? "Meeple is paused. Resume to send messages." : "\(bot.name) is paused. Resume it to send messages."
+            return
+        }
+        // A slash command is handled here and never reaches the model. Recorded as the user's message so the
+        // transcript shows what was asked for, then answered locally.
+        if let command = ChatCommand(typed: text) {
+            lastError = nil
+            pendingImages = []
+            replyingTo = nil
+            messages.append(ChatMessage(role: .user, content: text))
+            run(command)
             return
         }
         lastError = nil

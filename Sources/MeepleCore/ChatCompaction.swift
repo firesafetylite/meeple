@@ -30,13 +30,14 @@ public enum ChatCompaction {
     }
 
     /// Folds the oldest messages into a summary once the conversation reaches `triggerShare` of the model's
-    /// context window. This is a limit guard, not a cost setting.
+    /// context window. This is a limit guard, not a cost setting. 85% leaves room for the reply itself and
+    /// for a turn that arrives while the summary is being written.
     ///
     /// When it fires it removes roughly half the history in one pass, so it fires rarely. Trimming a little
     /// every turn would rewrite the prompt prefix each time and throw away the provider's cache.
     ///
     /// `keepRecent` is a hard floor: that many trailing messages are always kept verbatim.
-    public static func compact(_ history: [ChatMessage], contextWindowTokens: Int, triggerShare: Double = 0.75,
+    public static func compact(_ history: [ChatMessage], contextWindowTokens: Int, triggerShare: Double = 0.85,
                                keepRecent: Int = 6) -> Result {
         guard contextWindowTokens > 0 else { return Result(messages: history, folded: 0, summary: nil) }
         let trigger = Int(Double(contextWindowTokens) * triggerShare) * charactersPerToken

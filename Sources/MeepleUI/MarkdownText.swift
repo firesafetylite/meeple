@@ -1,3 +1,4 @@
+import MeepleCore
 import SwiftUI
 
 /// Chat text with Markdown: bold, italic, inline code, links, headings, lists, quotes and code blocks.
@@ -7,10 +8,13 @@ public struct MarkdownText: View {
     var color: Color
     var codeBackground: Color
     var mentions: [String]
+    /// Highlight slash commands the same way as @mentions. On for chat text, so `/compact` reads as a command.
+    var commands: Bool
 
     public init(_ source: String, size: CGFloat = 14, color: Color = MeepleTheme.text, codeBackground: Color = Color.black.opacity(0.18),
-                mentions: [String] = []) {
+                mentions: [String] = [], commands: Bool = true) {
         self.mentions = mentions
+        self.commands = commands
         self.source = source
         self.size = size
         self.color = color
@@ -70,7 +74,7 @@ public struct MarkdownText: View {
         return blocks
     }
 
-    static func inline(_ s: String, mentions: [String] = [], highlight: Color = .clear) -> AttributedString {
+    public static func inline(_ s: String, mentions: [String] = [], commands: Bool = true, highlight: Color = .clear) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         var out = (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
         // Longest names first so "Team Leader" wins over "Team".
@@ -83,10 +87,35 @@ public struct MarkdownText: View {
                     let c = out.characters[out.characters.index(before: r.lowerBound)]
                     return !(c.isLetter || c.isNumber)
                 }()
-                let boundaryOK = after && before
-                if boundaryOK {
+                if after && before {
                     out[r].inlinePresentationIntent = .stronglyEmphasized
                     out[r].backgroundColor = highlight
+                }
+                from = end
+            }
+        }
+        // Slash commands get exactly the @mention treatment, so they read as a thing the app understands
+        // rather than ordinary text. Only at the start of a line or after a space, so "and/or" doesn't light up.
+        if commands {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: "/") {
+                let afterSlash = r.upperBound
+                guard afterSlash < out.endIndex, out.characters[afterSlash].isLetter else { from = r.upperBound; continue }
+                let atStart = r.lowerBound == out.startIndex || {
+                    let c = out.characters[out.characters.index(before: r.lowerBound)]
+                    return c.isWhitespace || c.isNewline
+                }()
+                guard atStart else { from = afterSlash; continue }
+                // The command word: letters, digits and dashes.
+                var end = afterSlash
+                while end < out.endIndex, out.characters[end].isLetter || out.characters[end].isNumber || out.characters[end] == "-" {
+                    end = out.characters.index(after: end)
+                }
+                // Without the slash: the name set is keyed on "compact", not "/compact".
+                let word = String(out[afterSlash..<end].characters)
+                if ChatCommandName.isKnown(word) {
+                    out[r.lowerBound..<end].inlinePresentationIntent = .stronglyEmphasized
+                    out[r.lowerBound..<end].backgroundColor = highlight
                 }
                 from = end
             }
@@ -99,19 +128,19 @@ public struct MarkdownText: View {
             ForEach(Array(Self.parse(source).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .paragraph(let t):
-                    Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size)).lineSpacing(2)
+                    Text(Self.inline(t, mentions: mentions, commands: commands, highlight: color.opacity(0.2))).font(.system(size: size)).lineSpacing(2)
                 case .heading(let level, let t):
-                    Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size + CGFloat(max(0, 4 - level)) * 1.5, weight: .semibold))
+                    Text(Self.inline(t, mentions: mentions, commands: commands, highlight: color.opacity(0.2))).font(.system(size: size + CGFloat(max(0, 4 - level)) * 1.5, weight: .semibold))
                 case .bullet(let t, let marker):
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(marker).font(.system(size: size))
-                        Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size)).lineSpacing(2)
+                        Text(Self.inline(t, mentions: mentions, commands: commands, highlight: color.opacity(0.2))).font(.system(size: size)).lineSpacing(2)
                     }
                     .padding(.leading, 4)
                 case .quote(let t):
                     HStack(spacing: 8) {
                         Rectangle().fill(color.opacity(0.35)).frame(width: 2)
-                        Text(Self.inline(t, mentions: mentions, highlight: color.opacity(0.2))).font(.system(size: size)).opacity(0.8)
+                        Text(Self.inline(t, mentions: mentions, commands: commands, highlight: color.opacity(0.2))).font(.system(size: size)).opacity(0.8)
                     }
                 case .code(let t):
                     ScrollView(.horizontal, showsIndicators: false) {
