@@ -42,9 +42,11 @@ final class GroupTurnRuleTests: XCTestCase {
         XCTAssertEqual(p.fallback, ann.id)
     }
 
-    func testUnaddressedPicksByJob() {
-        XCTAssertEqual(plan("I need a poem about autumn").queue, [ben.id])
-        XCTAssertEqual(plan("found some bugs in my code").queue, [cy.id])
+    /// Picking a responder used to match the message against each bot's job words. The job field is gone,
+    /// so nothing can be scored: the first bot in turn answers, whatever the message says.
+    func testUnaddressedFallsBackToTurnOrderWithoutJobs() {
+        XCTAssertEqual(plan("I need a poem about autumn").queue, [ann.id])
+        XCTAssertEqual(plan("found some bugs in my code").queue, [ann.id])
     }
 
     func testUnaddressedRotatesAfterLastSpeakerWhenNothingElseFits() {

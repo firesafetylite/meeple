@@ -244,7 +244,9 @@ public enum GroupTurns {
     static func bestJobMatch(text: String, active: [Bot]) -> UUID? {
         let msg = Set(words(text).map(stem))
         guard !msg.isEmpty else { return nil }
-        let scored = active.map { bot in (bot.id, Set(words(bot.job).map(stem)).intersection(msg).count) }
+        // Job text no longer exists, so this scored every bot at 0. Kept as an explicit ordering so the
+        // behaviour is obvious rather than accidental.
+        let scored = active.map { bot in (bot.id, 0) }
         guard let top = scored.max(by: { $0.1 < $1.1 }), top.1 > 0 else { return nil }
         return scored.filter { $0.1 == top.1 }.count == 1 ? top.0 : nil
     }

@@ -16,9 +16,6 @@ struct MentionPicker: View {
                         HStack(spacing: 9) {
                             BotAvatar(bot: bot, size: 24, awake: nil)
                             Text(bot.name).font(.system(size: 13.5, weight: .medium))
-                            if !bot.job.isEmpty {
-                                Text(bot.job).font(.system(size: 12)).foregroundStyle(MeepleTheme.muted).lineLimit(1)
-                            }
                             Spacer()
                         }
                         .padding(.horizontal, 10).frame(height: 34)

@@ -53,10 +53,10 @@ final class PromptCachingTests: XCTestCase {
         let vm = ChatViewModel(bot: bot, storage: storage, provider: provider, model: "m")
         vm.send(text: "one"); await vm.waitForReply()
         var edited = bot
-        edited.job = "Something else entirely"
+        edited.name = "Renamed"
         vm.updateBot(edited)
         vm.send(text: "two"); await vm.waitForReply()
-        XCTAssertTrue(provider.calls[1].first?.content.contains("Something else entirely") ?? false)
+        XCTAssertTrue(provider.calls[1].first?.content.contains("You are Renamed") ?? false)
     }
 
     func testConversationIDIsStablePerBot() async throws {

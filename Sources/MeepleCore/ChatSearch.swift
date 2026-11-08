@@ -56,7 +56,7 @@ public enum ChatSearch {
             if chat.bot.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
                 let latest = chat.messages.last?.date ?? chat.bot.createdAt
                 all.append(Hit(id: chat.bot.id, target: target, messageID: nil, speaker: "Bot",
-                               snippet: chat.bot.job.isEmpty ? chat.bot.name : "\(chat.bot.name): \(clip(chat.bot.job))", date: latest))
+                               snippet: chat.bot.name, date: latest))
             }
             for m in chat.messages where searchable(m) {
                 guard let snippet = snippet(m.content, q) else { continue }

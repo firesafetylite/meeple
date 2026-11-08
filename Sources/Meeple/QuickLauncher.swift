@@ -328,9 +328,6 @@ struct QuickLauncherView: View {
                             HStack(spacing: 10) {
                                 BotAvatar(bot: bot, size: 22, awake: nil)
                                 Text(bot.name).foregroundStyle(MeepleTheme.text)
-                                if !bot.job.isEmpty {
-                                    Text(bot.job).foregroundStyle(MeepleTheme.muted).lineLimit(1)
-                                }
                                 Spacer()
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)

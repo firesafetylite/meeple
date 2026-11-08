@@ -44,7 +44,8 @@ final class ChatSearchTests: XCTestCase {
         let sections = ChatSearch.search("helper", bots: [.init(bot: a, messages: [])], groups: [])
         XCTAssertEqual(sections.count, 1)
         XCTAssertNil(sections[0].hits[0].messageID)
-        XCTAssertEqual(sections[0].hits[0].snippet, "Research Helper: Finds papers")
+        // The snippet used to append the bot's job; job text no longer exists.
+        XCTAssertEqual(sections[0].hits[0].snippet, "Research Helper")
     }
 
     func testCapKeepsNewest() {

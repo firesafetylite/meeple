@@ -56,7 +56,8 @@ final class AppModelTests: XCTestCase {
         let chat = try XCTUnwrap(model.chat(for: bot.id))
         try model.updateBot(id: bot.id, name: "Writer", job: "Edits my essays.", colorHex: "#9B51E0", icon: "meeple:ghost:wink")
         XCTAssertEqual(chat.bot.name, "Writer")
-        XCTAssertTrue(chat.requestMessages().first!.content.contains("Edits my essays."))
+        // The job no longer reaches the prompt; the name still does.
+        XCTAssertTrue(chat.requestMessages().first!.content.contains("You are Writer"))
         XCTAssertEqual(storage.loadBots().first?.icon, "meeple:ghost:wink")
     }
 
@@ -147,10 +148,13 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(storage.loadSettings().baseURL, AppSettings.defaultBaseURL)
     }
 
-    func testSystemPromptUsesNameAndJob() {
+    /// The job field is gone from the UI, so it must not reach the prompt either: a value left in an old
+    /// bot.json would be an instruction the user could no longer see or edit.
+    func testSystemPromptUsesNameAndIgnoresTheOldJobField() {
         let prompt = Bot(name: "Planner", job: "Plans my week").systemPrompt
         XCTAssertTrue(prompt.contains("You are Planner"))
-        XCTAssertTrue(prompt.contains("Your job: Plans my week."))
+        XCTAssertFalse(prompt.contains("Plans my week"), prompt)
+        XCTAssertFalse(prompt.contains("Your job"), prompt)
         XCTAssertTrue(Bot(name: "X", job: "").systemPrompt.contains("You are X"))
     }
 }

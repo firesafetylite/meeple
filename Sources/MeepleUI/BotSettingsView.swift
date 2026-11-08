@@ -163,7 +163,9 @@ public struct BotSettingsView: View {
     private func done() {
         if isDirty {
             do {
-                try model.updateBot(id: botID, name: name, job: job, colorHex: colorHex, icon: icon,
+                // job: "" because the field is gone from the UI; this clears a leftover value on save
+                // rather than quietly preserving text the user can no longer see.
+                try model.updateBot(id: botID, name: name, job: "", colorHex: colorHex, icon: icon,
                                     allowedTeammates: model.bots.map(\.id).filter(effectiveTeammates.contains),
                                     model: modelID)
             } catch {

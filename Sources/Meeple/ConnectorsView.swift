@@ -48,67 +48,192 @@ private struct ConnectorRow: View {
     @State private var signingIn = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Toggle("", isOn: Binding(get: { connector.enabled },
-                                         set: { v in run { try manager.setEnabled(connector.id, v) } }))
-                    .toggleStyle(MeepleSwitchStyle()).labelsHidden()
-                VStack(alignment: .leading) {
-                    Text(connector.name).font(.system(size: 13.5, weight: .medium))
-                    Text(connector.url).font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted).lineLimit(1).textSelection(.enabled)
-                }
-                Spacer()
-                if manager.refreshing.contains(connector.id) { ProgressView().controlSize(.small) }
-                Button("Refresh") { Task { await manager.refresh(connector.id) } }
-                    .buttonStyle(MeepleButtonStyle())
-                    .disabled(model.isPaused || manager.refreshing.contains(connector.id))
-                Button { run { try manager.remove(connector.id) } } label: { Image(systemName: "trash") }
-                    .buttonStyle(MeepleQuietButtonStyle())
-                    .help("Remove this connector and its saved token")
-            }
-            if connector.needsReauth {
-                // Its own state, not a bare error: a rejected token has a fix and the user needs to see it.
-                HStack(spacing: 8) {
-                    Label("Authorization expired", systemImage: "key.slash")
-                        .font(.caption).foregroundStyle(MeepleTheme.danger)
-                    Button("Reconnect…") { signingIn = true }
-                        .buttonStyle(MeepleButtonStyle())
-                        .controlSize(.small)
-                    Spacer()
-                }
-            } else if let err = connector.lastError {
-                Label(err, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(MeepleTheme.danger)
-            }
-            DisclosureGroup(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Token").font(.system(size: 12, weight: .semibold))
-                    HStack {
-                        SecureField("Token", text: $newToken,
-                                    prompt: Text(manager.hasToken(connector.id) ? "Token saved" : "Optional bearer token"))
-                            .textFieldStyle(.plain)
-                        Button("Save") { run { try manager.setToken(newToken, for: connector.id); newToken = "" } }
-                            .buttonStyle(MeepleButtonStyle())
-                            .disabled(newToken.isEmpty)
-                    }
-                    Text("Tools (\(connector.tools.count))").font(.system(size: 12, weight: .semibold))
-                    ForEach(connector.tools, id: \.name) { t in
-                        let risky = ConnectorRisk.classify(t) == .risky
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: risky ? "hand.raised" : "eye").foregroundStyle(risky ? MeepleTheme.danger : MeepleTheme.muted)
-                            Text(t.name).font(.callout.monospaced())
-                            Text(risky ? "asks first" : "read-only").font(.caption).foregroundStyle(MeepleTheme.muted)
-                        }
-                    }
-                }
-                .padding(.leading, 4)
-            } label: {
-                Text("\(connector.tools.count) tool(s)")
-                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            if connector.needsReauth { reauthBanner }
+            else if let err = connector.lastError { errorLine(err) }
+            Divider().padding(.vertical, 8)
+            disclosure
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.vertical, 10)
         .sheet(isPresented: $signingIn) {
             GitHubSignInSheet(manager: manager, connectorID: connector.id)
+        }
+    }
+
+    /// The switch, name, host and the two actions. The URL used to sit under the name at full length next
+    /// to a fixed-size Refresh button, which clipped it mid-word ("https://api.githubcop..."). Only the
+    /// host is shown now; the full URL is in the tooltip and the disclosure.
+    private var header: some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: Binding(get: { connector.enabled },
+                                     set: { v in run { try manager.setEnabled(connector.id, v) } }))
+                .toggleStyle(MeepleSwitchStyle())
+                .labelsHidden()
+                .accessibilityLabel("\(connector.name) turned on")
+                .help(connector.enabled ? "Turn \(connector.name) off" : "Turn \(connector.name) on")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(connector.name)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .lineLimit(1)
+                Text(host)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(MeepleTheme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(connector.url)
+
+            if manager.refreshing.contains(connector.id) {
+                // Say what is happening rather than swapping the button for a spinner in place.
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Refreshing…").font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+                }
+            } else {
+                Button("Refresh") { Task { await manager.refresh(connector.id) } }
+                    .buttonStyle(MeepleButtonStyle())
+                    .controlSize(.small)
+                    .disabled(model.isPaused)
+                    .help("Fetch this connector's tool list again")
+            }
+            Menu {
+                if let url = URL(string: connector.url) {
+                    Button("Open in Browser") { NSWorkspace.shared.open(url) }
+                }
+                Button("Copy URL") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(connector.url, forType: .string)
+                }
+                Divider()
+                Button("Remove Connector…", role: .destructive) { run { try manager.remove(connector.id) } }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 22)
+            .help("More for \(connector.name)")
+        }
+    }
+
+    /// Just the host: "api.githubcopilot.com". Falls back to the raw string if it won't parse.
+    private var host: String {
+        URL(string: connector.url)?.host ?? connector.url
+    }
+
+    private var reauthBanner: some View {
+        // Its own state, not a bare error: a rejected token has a fix and the user needs to see it.
+        HStack(spacing: 8) {
+            Label("Authorization expired", systemImage: "key.slash")
+                .font(.caption).foregroundStyle(MeepleTheme.danger)
+            Spacer(minLength: 8)
+            Button("Reconnect…") { signingIn = true }
+                .buttonStyle(MeepleButtonStyle())
+                .controlSize(.small)
+        }
+        .padding(.top, 8)
+    }
+
+    private func errorLine(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.caption).foregroundStyle(MeepleTheme.danger)
+            .lineLimit(3)
+            .padding(.top, 8)
+    }
+
+    /// "46 tools" with the token and tool list underneath, so the row is one line until you want detail.
+    private var disclosure: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                tokenSection
+                toolsSection
+            }
+            .padding(.top, 10)
+        } label: {
+            Label(connector.tools.isEmpty ? "No tools yet" : "\(connector.tools.count) tool\(connector.tools.count == 1 ? "" : "s")",
+                  systemImage: "wrench.and.screwdriver")
+                .font(.system(size: 11.5))
+                .foregroundStyle(MeepleTheme.muted)
+        }
+    }
+
+    /// One field, one button. It used to read "Token / Token" because the section heading and the field
+    /// label were the same word.
+    private var tokenSection: some View {
+        let signedIn = manager.hasToken(connector.id)
+        let isGitHub = connector.url.contains("githubcopilot.com")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: signedIn ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(signedIn ? MeepleTheme.muted : MeepleTheme.danger)
+                Text(signedIn ? "Signed in" : "Not connected")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(signedIn ? MeepleTheme.muted : MeepleTheme.danger)
+                Spacer(minLength: 8)
+                if isGitHub {
+                    // Signing in is the normal path on GitHub, so it sits beside the state, not the field.
+                    Button(signedIn ? "Sign in again…" : "Sign in…") { signingIn = true }
+                        .buttonStyle(MeepleButtonStyle())
+                        .controlSize(.small)
+                }
+            }
+            HStack(spacing: 8) {
+                SecureField("", text: $newToken, prompt: Text(isGitHub ? "or paste a token" : "Paste a token"))
+                    .textFieldStyle(.roundedBorder)
+                Button("Save") {
+                    run { try manager.setToken(newToken, for: connector.id); newToken = "" }
+                }
+                .buttonStyle(MeepleButtonStyle())
+                .controlSize(.small)
+                .disabled(newToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private var toolsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Tools").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(MeepleTheme.muted)
+            if connector.tools.isEmpty {
+                Text("Refresh to load this connector's tools.")
+                    .font(.system(size: 11.5)).foregroundStyle(MeepleTheme.muted)
+            }
+            // A busy connector has 46+ tools, so the list scrolls inside the card instead of pushing the
+            // rest of Settings off the page. Clipping would hide tools with no way to reach them.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(connector.tools, id: \.name) { t in
+                        toolRow(t)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 240)
+        }
+    }
+
+    /// One tool: a risk mark, the name, and a plain-language note for the risky ones.
+    private func toolRow(_ t: MCPToolInfo) -> some View {
+        let risky = ConnectorRisk.classify(t) == .risky
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: risky ? "hand.raised" : "eye")
+                .font(.system(size: 10))
+                .foregroundStyle(risky ? MeepleTheme.danger : MeepleTheme.muted)
+                .frame(width: 12)
+            Text(t.name)
+                .font(.system(size: 11.5, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            if risky {
+                Text("asks first")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(MeepleTheme.muted)
+            }
         }
     }
 

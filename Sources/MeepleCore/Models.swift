@@ -526,13 +526,10 @@ public enum SystemPromptBuilder {
     public static func build(for bot: Bot, memory: [MemoryNote]? = nil, toolNames: [String] = [],
                              teammates: [String] = []) -> String {
         let name = bot.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let job = bot.job.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "Your job: …" used to be here. The job field is gone from the UI, so a leftover value in an old
+        // bot.json would act as an invisible instruction the user can no longer see or edit.
         var prompt = "You are \(name.isEmpty ? "an assistant" : name), one of several assistant bots the user keeps in the Meeple app on their Mac."
-        if !job.isEmpty {
-            prompt += " Your job: \(job)"
-            if !(job.hasSuffix(".") || job.hasSuffix("!") || job.hasSuffix("?")) { prompt += "." }
-        }
-        prompt += " Stay focused on that job, keep answers clear and concise, and say plainly when you are unsure."
+        prompt += " Keep answers clear and concise, and say plainly when you are unsure."
 
         if toolNames.contains("remember") {
             prompt += "\n\nYou have a memory that lasts between chats. Use the remember tool to save lasting facts or preferences the user shares, and the forget tool (with the note id shown in brackets) to remove notes that are wrong or out of date."

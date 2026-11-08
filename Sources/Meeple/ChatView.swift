@@ -39,11 +39,9 @@ struct ChatView: View {
                 Text(chat.bot.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 HStack(spacing: 5) {
                     StatusDot(awake: chat.isStreaming)
-                    if !chat.bot.job.isEmpty {
-                        Text(chat.bot.job).lineLimit(1)
-                    } else {
-                        Text(chat.isPaused || model.isPaused ? "Paused" : "Ready")
-                    }
+                    // The bot's job text used to sit here. It's no longer editable anywhere, so a leftover
+                    // value would read as a description the user couldn't change. Show live state instead.
+                    Text(chat.isStreaming ? "Working…" : (chat.isPaused || model.isPaused ? "Paused" : "Ready"))
                 }
                 .font(.system(size: 11.5))
                 .foregroundStyle(MeepleTheme.muted)
