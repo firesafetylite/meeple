@@ -1,7 +1,5 @@
 import Foundation
-#if canImport(Security)
 import Security
-#endif
 
 public enum SecretKeys {
     public static let xaiAPIKey = "xai-api-key"
@@ -12,12 +10,8 @@ public enum SecretStoreError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .keychain(let status):
-            #if canImport(Security)
             let text = SecCopyErrorMessageString(status, nil) as String? ?? "unknown"
             return "Keychain error \(status): \(text)"
-            #else
-            return "Keychain error \(status)"
-            #endif
         }
     }
 }
@@ -30,11 +24,6 @@ public protocol SecretStore: AnyObject, Sendable {
     func delete(_ account: String) throws
 }
 
-/// Reads a key saved by an older version of Meeple, once, so `FileSecretStore` can copy it across.
-///
-/// Apple-only, and only needed for that migration: everything else in the app uses `FileSecretStore`, which is
-/// plain Foundation and runs anywhere. Guarded so the core still builds on a platform without Security.
-#if canImport(Security)
 public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     public let service: String
 
@@ -76,8 +65,6 @@ public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw SecretStoreError.keychain(status) }
     }
 }
-
-#endif
 
 /// For tests and previews. Never persisted.
 public final class InMemorySecretStore: SecretStore, @unchecked Sendable {

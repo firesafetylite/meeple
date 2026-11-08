@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// One bot's chat: its messages, the draft being typed, and the reply in progress.
 ///
@@ -10,14 +11,7 @@ public final class ChatViewModel: ObservableObject {
     @Published public private(set) var messages: [ChatMessage]
     @Published public var draft: String = ""
     /// True for the whole reply, including while waiting on an approval card.
-    @Published public private(set) var isStreaming = false {
-        didSet { if isStreaming != oldValue { onActivityRelevantChange?() } }
-    }
-
-    /// Called when something the app's activity summary depends on changed — streaming state, or a pending
-    /// approval appearing. Replaces a Combine `objectWillChange` subscription, so the core compiles without
-    /// Combine and therefore without an Apple platform.
-    public var onActivityRelevantChange: (() -> Void)?
+    @Published public private(set) var isStreaming = false
     @Published public private(set) var lastError: String?
     @Published public private(set) var bot: Bot
     /// Set by Pause All (or the router's loop check). While paused nothing streams and no tool runs.
@@ -67,9 +61,7 @@ public final class ChatViewModel: ObservableObject {
     private let storage: MeepleStorage
     private var replyTask: Task<Void, Never>?
     private var haltStatus: ApprovalStatus?
-    private var pendingApprovals: [UUID: CheckedContinuation<ApprovalStatus, Never>] = [:] {
-        didSet { if pendingApprovals.isEmpty != oldValue.isEmpty { onActivityRelevantChange?() } }
-    }
+    private var pendingApprovals: [UUID: CheckedContinuation<ApprovalStatus, Never>] = [:]
     private var approvalTimers: [UUID: Task<Void, Never>] = [:]
     /// Says whether the user has chosen to always allow this tool. Only the user's Settings change it.
     public var isAlwaysAllowed: (String) -> Bool = { _ in false }

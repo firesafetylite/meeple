@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 public enum BotError: LocalizedError, Equatable {
     case emptyName
@@ -54,6 +55,7 @@ public final class AppModel: ObservableObject {
     /// Shows macOS notifications; nil means the host can't (e.g. `swift run` without a bundle).
     public var notifier: Notifier?
     private var loopPauses: [UUID: LoopPause] = [:]
+    private var chatWatchers: [UUID: AnyCancellable] = [:]
     private var activityScheduled = false
 
     public let storage: MeepleStorage
@@ -198,9 +200,7 @@ public final class AppModel: ObservableObject {
             self?.attention(botID: botID, kind: kind)
         }
         chats[id] = vm
-        // A callback rather than a Combine subscription: the core must build without Combine, which only
-        // exists on Apple platforms.
-        vm.onActivityRelevantChange = { [weak self] in self?.scheduleActivityRefresh() }
+        chatWatchers[id] = vm.objectWillChange.sink { [weak self] _ in self?.scheduleActivityRefresh() }
         refreshActivity()
         return vm
     }
@@ -456,7 +456,7 @@ public final class AppModel: ObservableObject {
         chats[id]?.stop()
         try storage.deleteBot(id: id)
         chats[id] = nil
-        chats[id]?.onActivityRelevantChange = nil
+        chatWatchers[id] = nil
         memories[id] = nil
         if loopPauses.removeValue(forKey: id) != nil { saveLoopPauses() }
         bots.remove(at: index)

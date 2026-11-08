@@ -1,5 +1,6 @@
 import Foundation
-
+import ImageIO
+import UniformTypeIdentifiers
 
 /// A file (not a picture) sent or forwarded into a chat. The copy lives in the chat's own attachments folder
 /// (next to its pictures), so the card keeps working if the original changes or goes away.
@@ -264,7 +265,7 @@ public enum Attachments {
             let lines = String(decoding: file.data.prefix(4_000), as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
             preview = lines.prefix(8).map { $0.count > 120 ? String($0.prefix(120)) + "…" : String($0) }.joined(separator: "\n")
         }
-        let typeName = FileTypeNames.humanName(forExtension: ext) ?? (text ? "Text" : "File")
+        let typeName = UTType(filenameExtension: ext)?.localizedDescription ?? (text ? "Text" : "File")
         return FileAttachment(id: id, fileName: name, displayName: file.displayName, byteCount: file.data.count,
                               typeName: typeName, preview: preview, isText: text)
     }

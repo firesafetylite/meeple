@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 public enum MemoryError: LocalizedError, Equatable {
     case empty, tooLong, full, notFound

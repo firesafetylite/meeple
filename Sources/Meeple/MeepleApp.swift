@@ -25,13 +25,7 @@ struct MeepleApp: App {
         // Builds without a feed URL (e.g. `swift run`) skip the updater entirely.
         let hasFeed = (Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String).map { !$0.isEmpty } ?? false
         updaterController = SPUStandardUpdaterController(startingUpdater: hasFeed, updaterDelegate: nil, userDriverDelegate: nil)
-        // The Keychain is only read once, to migrate a key saved by an older version; FileSecretStore is the store.
-        #if canImport(Security)
-        let legacy: SecretStore? = KeychainSecretStore()
-        #else
-        let legacy: SecretStore? = nil
-        #endif
-        let core = AppModel(storage: storage, secrets: FileSecretStore(directory: storage.root, legacy: legacy))
+        let core = AppModel(storage: storage, secrets: FileSecretStore(directory: storage.root, legacy: KeychainSecretStore()))
         _model = StateObject(wrappedValue: core)
         _host = StateObject(wrappedValue: BackgroundHost(model: core))
     }
