@@ -433,6 +433,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public static let defaultBaseURL = "https://api.x.ai/v1"
     /// How many rounds of tool calls one reply may use before it must stop and summarise.
     public static let defaultMaxToolSteps = 25
+    /// Three attempts total: the first try plus two retries. A fixed small number, not a setting: past three
+    /// the failure is almost certainly not transient, and the user is left waiting for nothing.
+    public static let maxAutoRetries = 2
     public static let maxToolStepChoices = [10, 25, 50, 100]
 
     public var selectedBotID: UUID?
@@ -456,6 +459,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var quickLauncherEnabled: Bool
     /// "Max tool steps per reply" (one of `maxToolStepChoices`, 25 by default).
     public var maxToolSteps: Int
+    /// "Retry failed messages": when a request fails, try again up to `maxAutoRetries` times before showing the
+    /// error. Off by default so a genuine failure is reported immediately rather than after a delay.
+    public var autoRetryEnabled: Bool
     /// "Smart group replies": only the bot a message is for answers in group chats. On by default. When off,
     /// every active bot answers every message (the old "Every bot" behavior) and each group's "Bots reply" is ignored.
     public var smartGroupReplies: Bool
@@ -473,6 +479,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 limits: TeamLimits = TeamLimits(), notificationsEnabled: Bool = false, thinkingLevel: ThinkingLevel = .auto,
                 commandSandbox: Bool = true, alwaysAllow: [String] = [], alwaysAllowAll: Bool = false, allowOutsideWorkspace: Bool = false,
                 quickLauncherEnabled: Bool = true, maxToolSteps: Int = AppSettings.defaultMaxToolSteps,
+                autoRetryEnabled: Bool = false,
                 smartGroupReplies: Bool = true, botsCanPing: Bool = true,
                 thinkBeforeReplying: Bool = true, toolCallDisplay: ToolCallDisplay = .show) {
         self.toolCallDisplay = toolCallDisplay
@@ -480,6 +487,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.smartGroupReplies = smartGroupReplies
         self.botsCanPing = botsCanPing
         self.maxToolSteps = AppSettings.clampToolSteps(maxToolSteps)
+        self.autoRetryEnabled = autoRetryEnabled
         self.quickLauncherEnabled = quickLauncherEnabled
         self.allowOutsideWorkspace = allowOutsideWorkspace
         self.alwaysAllow = alwaysAllow
@@ -509,6 +517,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         allowOutsideWorkspace = try c.decodeIfPresent(Bool.self, forKey: .allowOutsideWorkspace) ?? false
         quickLauncherEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickLauncherEnabled) ?? true
         maxToolSteps = AppSettings.clampToolSteps(try c.decodeIfPresent(Int.self, forKey: .maxToolSteps) ?? AppSettings.defaultMaxToolSteps)
+        autoRetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoRetryEnabled) ?? false
         smartGroupReplies = try c.decodeIfPresent(Bool.self, forKey: .smartGroupReplies) ?? true
         botsCanPing = try c.decodeIfPresent(Bool.self, forKey: .botsCanPing) ?? true
         thinkBeforeReplying = try c.decodeIfPresent(Bool.self, forKey: .thinkBeforeReplying) ?? true

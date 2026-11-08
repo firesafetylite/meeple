@@ -128,6 +128,17 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Section("Retries") {
+                Toggle("Retry failed messages", isOn: Binding(
+                    get: { model.settings.autoRetryEnabled },
+                    set: { on in
+                        do { try model.setAutoRetry(on) }
+                        catch { status = error.localizedDescription }
+                    }))
+                Text("When a request fails, try again up to \(AppSettings.maxAutoRetries) more times before showing the error. Only for failures that might pass on a second try, such as rate limits or a dropped connection. A rejected key, an unknown model or a missing endpoint fails immediately.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("File access") {
                 Toggle("Let bots use files outside their workspace", isOn: Binding(
                     get: { model.settings.allowOutsideWorkspace },

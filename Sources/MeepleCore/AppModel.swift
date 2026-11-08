@@ -185,6 +185,7 @@ public final class AppModel: ObservableObject {
         vm.connectorTools = { [weak self] in self?.connectors.tools(for: id) ?? [] }
         // From what the provider reported for this model; nil leaves compaction off rather than guessing.
         vm.contextWindowTokens = contextWindow(for: effectiveModel(for: bot)) ?? 0
+        vm.autoRetryEnabled = settings.autoRetryEnabled
         // The prompt head was pinned before the router and connectors existed, so redo it once the wiring
         // is in place. After this it only changes when the bot, its memory or its teammates do.
         vm.refreshSystemPrompt()
@@ -671,6 +672,15 @@ public final class AppModel: ObservableObject {
         try storage.saveSettings(next)
         settings = next
         for vm in chats.values { vm.maxToolRounds = next.maxToolSteps }
+    }
+
+    /// "Retry failed messages": a failed request is tried again before the error is shown.
+    public func setAutoRetry(_ on: Bool) throws {
+        var next = settings
+        next.autoRetryEnabled = on
+        try storage.saveSettings(next)
+        settings = next
+        for vm in chats.values { vm.autoRetryEnabled = on }
     }
 
     /// Lets file tools use paths outside the bot's workspace.

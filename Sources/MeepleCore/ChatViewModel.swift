@@ -75,6 +75,10 @@ public final class ChatViewModel: ObservableObject {
     private var interruptRequested = false
     /// Interjections folded into the reply being run now.
     private var interjections = 0
+    /// Automatic retries used so far in this reply.
+    private var autoRetryCount = 0
+    /// "Retry failed messages" (Settings). Set by AppModel.
+    public var autoRetryEnabled = false
     /// How many times one reply may be interrupted before it just finishes. Keeps a fast typist from
     /// restarting the same turn forever.
     private let maxInterjections = 5
@@ -319,8 +323,49 @@ public final class ChatViewModel: ObservableObject {
         switch command {
         case .compact:
             compactNow()
+            persist()
+        case .clear:
+            clearConversation()
+        case .retry:
+            retryLast()
         }
+    }
+
+    /// `/clear`: deletes this conversation's messages but keeps the bot, its settings and its memory. The
+    /// alternative used to be deleting the whole bot, which took the memory with it.
+    public func clearConversation() {
+        guard !isStreaming else {
+            lastError = "Wait for the current reply to finish before clearing."
+            return
+        }
+        messages = []
+        compactedMessageIDs = []
+        foldingSummary = nil
+        saved = [:]
+        promptTextCache = [:]
+        try? storage.saveMessages([], botID: bot.id)
+        try? storage.saveChatFold(nil, botID: bot.id)
+        messages.append(ChatMessage(role: .assistant, content: ChatCommand.clear.reply(botName: bot.name)))
         persist()
+    }
+
+    /// `/retry`: drops the last exchange and asks again. The bot's own last reply is removed so its words
+    /// aren't sent back as context, which is the point of retrying.
+    public func retryLast() {
+        guard !isStreaming else {
+            lastError = "Wait for the current reply to finish before retrying."
+            return
+        }
+        // Everything from the last user message onwards goes, then that message is sent again.
+        guard let lastUser = messages.lastIndex(where: { $0.role == .user && $0.kind == .text }) else {
+            messages.append(ChatMessage(role: .assistant, content: "There's nothing to retry yet."))
+            persist()
+            return
+        }
+        let text = messages[lastUser].content
+        messages.removeSubrange(lastUser...)
+        persist()
+        send(text: text)
     }
 
     /// Folds older messages immediately, whether or not the conversation is near the limit. Returns what it
@@ -427,11 +472,14 @@ public final class ChatViewModel: ObservableObject {
         }
         // A slash command is handled here and never reaches the model. Recorded as the user's message so the
         // transcript shows what was asked for, then answered locally.
+        //
+        // Except /retry: it deletes back to the last user message, so recording itself first would make it
+        // find and re-send its own text, which recurses until the stack runs out.
         if let command = ChatCommand(typed: text) {
             lastError = nil
             pendingImages = []
             replyingTo = nil
-            messages.append(ChatMessage(role: .user, content: text))
+            if command != .retry { messages.append(ChatMessage(role: .user, content: text)) }
             run(command)
             return
         }
@@ -711,6 +759,7 @@ public final class ChatViewModel: ObservableObject {
     private func runReply() async {
         outgoingThisTurn = []
         interjections = 0
+        autoRetryCount = 0
         interruptRequested = false
         // Once per reply, not once per tool round: a note the model saves mid-reply would otherwise change
         // the prompt between rounds and throw away the cached prefix. It shows up on the next reply instead.
@@ -754,6 +803,14 @@ public final class ChatViewModel: ObservableObject {
             } catch is CancellationError {
             } catch {
                 if blockedStatus == nil && !Task.isCancelled {
+                    // Try again before reporting, when the failure looks transient. Backs off because a
+                    // provider that is rate limiting replies faster to a slower client.
+                    if autoRetryEnabled, autoRetryCount < AppSettings.maxAutoRetries, Self.worthRetrying(error) {
+                        autoRetryCount += 1
+                        recordRetry(error, attempt: autoRetryCount)
+                        try? await Task.sleep(for: .seconds(Double(autoRetryCount) * 3))
+                        continue
+                    }
                     record(error, into: reply.id)
                     failed = true
                 }
@@ -1008,6 +1065,39 @@ public final class ChatViewModel: ObservableObject {
     private func append(_ piece: String, to id: UUID) {
         guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
         messages[i].content += piece
+    }
+
+    /// Whether a failure is worth another attempt. Deliberately narrow: a rejected key, a bad model name or a
+    /// 404 will fail identically every time, and retrying just makes the user wait to see the same error.
+    static func worthRetrying(_ error: Error) -> Bool {
+        if let e = error as? ProviderError {
+            switch e {
+            case .missingAPIKey, .invalidBaseURL: return false
+            default: break
+            }
+        }
+        let text = String(describing: error).lowercased()
+        // Hard failures: wrong request shape, auth, or nothing there.
+        for fatal in ["401", "403", "404", "invalid api key", "unauthorized", "unknown model", "not found"] {
+            if text.contains(fatal) { return false }
+        }
+        // Transient: rate limits, server errors, timeouts, dropped connections, overload.
+        for transient in ["429", "500", "502", "503", "504", "rate limit", "overloaded", "timeout", "timed out",
+                          "connection", "network", "temporarily", "try again", "eof"] {
+            if text.contains(transient) { return true }
+        }
+        // Unknown failure: one more try is cheap, and the alternative is reporting a blip as permanent.
+        return true
+    }
+
+    /// A quiet note in the transcript, so a retry is visible rather than looking like a stall.
+    private func recordRetry(_ error: Error, attempt: Int) {
+        let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        let total = AppSettings.maxAutoRetries + 1
+        messages.append(ChatMessage(role: .assistant,
+                                    content: "That didn't go through (\(reason)). Retrying, attempt \(attempt + 1) of \(total)…",
+                                    kind: .notice))
+        persist()
     }
 
     private func record(_ error: Error, into id: UUID) {

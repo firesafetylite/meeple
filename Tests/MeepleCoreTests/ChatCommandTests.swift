@@ -28,7 +28,7 @@ final class ChatCommandTests: XCTestCase {
     }
 
     func testCompletionMatchesWhileTyping() {
-        XCTAssertEqual(ChatCommand.matching("/"), [.compact])
+        XCTAssertEqual(ChatCommand.matching("/"), [.compact, .clear, .retry])
         XCTAssertEqual(ChatCommand.matching("/co"), [.compact])
         XCTAssertEqual(ChatCommand.matching("/x"), [])
         XCTAssertEqual(ChatCommand.matching("hello"), [])

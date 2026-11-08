@@ -5,7 +5,7 @@ import MeepleCore
 /// The command picker's draft parsing, tested without SwiftUI.
 final class CommandQueryTests: XCTestCase {
     func testSlashAloneOffersEverything() {
-        XCTAssertEqual(CommandQuery.matches(in: "/").map(\.command), [.compact])
+        XCTAssertEqual(CommandQuery.matches(in: "/").map(\.command), [.compact, .clear, .retry])
     }
 
     func testPrefixNarrowsTheList() {

@@ -7,10 +7,14 @@ import Foundation
 /// the app rather than a completion.
 public enum ChatCommand: String, CaseIterable, Sendable {
     case compact
+    case clear
+    case retry
 
     public var summary: String {
         switch self {
         case .compact: return "Trim older messages now, before the context limit"
+        case .clear: return "Delete this conversation, keeping the bot and its memory"
+        case .retry: return "Throw away the last reply and try again"
         }
     }
 
@@ -46,13 +50,17 @@ public enum ChatCommandName {
 public extension ChatCommand {
     /// What the app says in reply. Plain text, shown as the bot's message: a command's outcome is a fact about
     /// the chat, not something the model produced.
-    func reply(folded: Int, kept: Int) -> String {
+    func reply(folded: Int = 0, kept: Int = 0, botName: String = "The bot") -> String {
         switch self {
         case .compact:
             if folded == 0 {
                 return "Nothing to trim: this conversation is already well inside the model's context window."
             }
             return "Trimmed \(folded) older message\(folded == 1 ? "" : "s") into a summary and kept the last \(kept). The conversation still has the gist; the full text of the trimmed messages is no longer sent to the model."
+        case .clear:
+            return "Cleared this conversation. \(botName)'s memory and settings are untouched."
+        case .retry:
+            return "Retrying the last message."
         }
     }
 }

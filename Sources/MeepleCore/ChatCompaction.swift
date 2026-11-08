@@ -113,6 +113,16 @@ public enum ChatCompaction {
         return out
     }
 
+    /// The prompt a transcript would be compacted down to, for commands that need to shrink the stored
+    /// history rather than just what's sent. Uses the same rules, so the result is what the model would see.
+    public static func foldedTranscript(_ history: [ChatMessage], keepRecent: Int = 6) -> (summary: String, trimmed: Int)? {
+        guard history.count > keepRecent + 1 else { return nil }
+        let sliced = Array(history.dropLast(keepRecent))
+        let summary = summarise(sliced)
+        guard !summary.isEmpty else { return nil }
+        return (summary, sliced.count)
+    }
+
     private static func clip(_ text: String, _ limit: Int) -> String {
         let one = text.replacingOccurrences(of: "\n", with: " ")
         return one.count <= limit ? one : String(one.prefix(limit)) + "…"
