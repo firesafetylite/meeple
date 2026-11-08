@@ -94,12 +94,23 @@ private struct ConnectorRow: View {
                     .accessibilityLabel("\(connector.name) turned on")
                     .help(connector.enabled ? "Turn \(connector.name) off" : "Turn \(connector.name) on")
 
-                Menu {
-                    Button(manager.refreshing.contains(connector.id) ? "Refreshing…" : "Refresh Tools") {
+                // Bordered, not "quiet": MeepleQuietButtonStyle has no resting background, so an icon in
+                // it reads as a floating glyph rather than a control.
+                if manager.refreshing.contains(connector.id) {
+                    ProgressView().controlSize(.mini).frame(width: 26, height: 24)
+                } else {
+                    Button {
                         Task { await manager.refresh(connector.id) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .medium))
                     }
-                    .disabled(model.isPaused || manager.refreshing.contains(connector.id))
-                    Divider()
+                    .buttonStyle(MeepleIconButtonStyle())
+                    .disabled(model.isPaused)
+                    .help("Refresh \(connector.name)'s tool list")
+                }
+
+                Menu {
                     if let url = URL(string: connector.url) {
                         Button("Open in Browser") { NSWorkspace.shared.open(url) }
                     }
@@ -172,14 +183,8 @@ private struct ConnectorRow: View {
             if connector.tools.isEmpty {
                 // Point at where Refresh actually lives now, and offer it here: with the row button gone,
                 // "refresh" with no instruction would be a dead end.
-                HStack(spacing: 8) {
-                    Text("No tools loaded yet.").font(.system(size: MeepleFont.caption))
-                        .foregroundStyle(MeepleTheme.muted)
-                    Button("Load Tools") { Task { await manager.refresh(connector.id) } }
-                        .buttonStyle(MeepleButtonStyle())
-                        .controlSize(.mini)
-                        .disabled(model.isPaused || manager.refreshing.contains(connector.id))
-                }
+                Text("No tools loaded yet. Use Refresh to fetch them.")
+                    .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
             }
             // A busy connector has 46+ tools, so the list scrolls inside the card rather than pushing the
             // rest of Settings off the page. The trailing padding is for the scroller: without it the bar

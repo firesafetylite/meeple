@@ -172,3 +172,33 @@ public struct MeepleSwitchStyle: ToggleStyle {
         }
     }
 }
+
+/// A square icon button with a visible resting edge.
+///
+/// `MeepleQuietButtonStyle` draws no background until hover, which is right for a label with a word next to
+/// it but wrong for a bare icon: with nothing around it the glyph reads as decoration rather than a
+/// control. This keeps the quiet hover behaviour but gives it a border so it looks pressable at rest.
+public struct MeepleIconButtonStyle: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View { BodyView(configuration: configuration) }
+    struct BodyView: View {
+        let configuration: Configuration
+        @State private var hover = false
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .frame(width: 26, height: 24)
+                .foregroundStyle(enabled ? (hover ? MeepleTheme.text : MeepleTheme.muted) : MeepleTheme.muted.opacity(0.5))
+                .background(
+                    RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius)
+                        .fill(hover || configuration.isPressed ? MeepleTheme.selection : MeepleTheme.field)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MeepleMetrics.buttonRadius)
+                        .strokeBorder(MeepleTheme.hairline)
+                )
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
+    }
+}
