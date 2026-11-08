@@ -62,7 +62,6 @@ public struct BotSettingsView: View {
     @State private var icon = BotIcons.defaultIcon
     @State private var teammates: Set<UUID> = []
     @State private var messaging = false
-    @State private var paused = false
     @State private var modelID = ""
     @State private var error: String?
     @State private var loaded = false
@@ -90,7 +89,6 @@ public struct BotSettingsView: View {
                                        otherBots: model.bots.filter { $0.id != botID }) {
                             ModelField(text: $modelID, appModel: model.settings.model)
                             LinkRow("Memory", value: memoryValue) { tab = .memory }
-                            SwitchRow("Paused", caption: "No replies, tools or team messages until resumed", isOn: $paused)
                         }
                     }
                     .scrollIndicators(.never)
@@ -143,7 +141,6 @@ public struct BotSettingsView: View {
         name = bot.name; job = bot.job; colorHex = bot.colorHex; icon = bot.icon
         teammates = Set(bot.allowedTeammates)
         messaging = !teammates.isEmpty
-        paused = bot.paused
         modelID = bot.model ?? ""
     }
 
@@ -153,7 +150,7 @@ public struct BotSettingsView: View {
     private var isDirty: Bool {
         guard let bot else { return false }
         return name != bot.name || job != bot.job || colorHex != bot.colorHex || icon != bot.icon
-            || effectiveTeammates != Set(bot.allowedTeammates) || paused != bot.paused
+            || effectiveTeammates != Set(bot.allowedTeammates)
             || Bot.cleanModel(modelID) != bot.model
     }
 
@@ -168,7 +165,7 @@ public struct BotSettingsView: View {
             do {
                 try model.updateBot(id: botID, name: name, job: job, colorHex: colorHex, icon: icon,
                                     allowedTeammates: model.bots.map(\.id).filter(effectiveTeammates.contains),
-                                    paused: paused, model: modelID)
+                                    model: modelID)
             } catch {
                 self.error = error.localizedDescription
                 tab = .general

@@ -219,9 +219,12 @@ public final class AppModel: ObservableObject {
         if loopPauses.removeValue(forKey: id) != nil { saveLoopPauses() }
     }
 
-    /// Pauses or resumes just this bot (saved). Separate from Pause All: a paused bot doesn't reply,
-    /// run tools or take team messages, and stays paused after Resume All.
-    public func setBotPaused(_ id: UUID, _ paused: Bool) throws {
+    /// Pauses or resumes one bot directly.
+    ///
+    /// No UI exposes this any more: the header button, the sidebar menu item and the bot settings toggle
+    /// were all removed, so the user has no way to pause a bot. It stays because the group, routine and
+    /// team code still honours a paused bot, and the tests exercise those paths with one.
+    func setBotPaused(_ id: UUID, _ paused: Bool) throws {
         guard var b = bot(id) else { throw BotError.notFound }
         guard b.paused != paused else { return }
         if !paused { resumeBot(id); return }
@@ -406,7 +409,7 @@ public final class AppModel: ObservableObject {
 
     /// Edit name, job, color and icon together (the edit sheet).
     public func updateBot(id: UUID, name: String, job: String, colorHex: String, icon: String,
-                          allowedTeammates: [UUID]? = nil, paused: Bool? = nil, model: String? = nil) throws {
+                          allowedTeammates: [UUID]? = nil, model: String? = nil) throws {
         guard var bot = bot(id) else { throw BotError.notFound }
         let (cleanName, cleanJob) = try validate(name: name, job: job)
         try checkUniqueName(cleanName, except: id)
@@ -418,7 +421,6 @@ public final class AppModel: ObservableObject {
         // nil leaves the model alone; "" goes back to the app default.
         if let model { bot.model = Bot.cleanModel(model) }
         try save(bot)
-        if let paused { try setBotPaused(id, paused) }
     }
 
     /// Deletes one bot and only that bot's folder. The UI must confirm first.

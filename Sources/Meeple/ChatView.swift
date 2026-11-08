@@ -49,11 +49,6 @@ struct ChatView: View {
                 .foregroundStyle(MeepleTheme.muted)
             }
             Spacer()
-            Button { ui.open(.chatHeaderSettings(chat.bot.id)) } label: {
-                Label("Edit Bot", systemImage: "pencil")
-            }
-            .buttonStyle(MeepleQuietButtonStyle())
-            .help("Edit \(chat.bot.name): name, look, connectors, memory")
             // The panel has its own hide button; this one only appears to bring the panel back.
             if teamPanelHidden {
                 Button { teamPanelHidden = false } label: { Image(systemName: "sidebar.right") }

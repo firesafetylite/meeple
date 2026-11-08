@@ -38,10 +38,6 @@ struct SidebarView: View {
                                 }
                                 Button("Edit Bot…") { ui.open(.contextMenuSettings(bot.id)) }
                                 Button("Memory…") { ui.open(.contextMenuMemory(bot.id)) }
-                                Button(bot.paused ? "Resume \(bot.name)" : "Pause \(bot.name)") {
-                                    do { try model.setBotPaused(bot.id, !bot.paused) }
-                                    catch { model.errorMessage = error.localizedDescription }
-                                }
                                 Divider()
                                 Button("Delete…", role: .destructive) { ui.confirmingDelete = bot.id }
                             }
