@@ -7,7 +7,6 @@ struct ChatView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
     @ObservedObject var chat: ChatViewModel
-    @AppStorage("meeple.teamPanelHidden") private var teamPanelHidden = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,12 +46,6 @@ struct ChatView: View {
                 .foregroundStyle(MeepleTheme.muted)
             }
             Spacer()
-            // The panel has its own hide button; this one only appears to bring the panel back.
-            if teamPanelHidden {
-                Button { teamPanelHidden = false } label: { Image(systemName: "sidebar.right") }
-                    .buttonStyle(MeepleQuietButtonStyle())
-                    .help("Show Team Activity (⌥⌘T)")
-            }
         }
         .frame(height: MeepleMetrics.headerHeight)
         .modifier(ChatColumn())

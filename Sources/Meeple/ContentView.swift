@@ -14,11 +14,7 @@ struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var ui: UIState
     @AppStorage("meeple.appearance") private var appearance = AppearanceChoice.system.rawValue
-    @AppStorage("meeple.teamPanelHidden") private var teamPanelHidden = false
     @State private var pasteMonitorInstalled = false
-
-    /// Below this width the Team Activity panel hides.
-    static let teamPanelMinWindowWidth: CGFloat = 1000
 
     var body: some View {
         GeometryReader { geo in
@@ -38,11 +34,6 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if geo.size.width >= Self.teamPanelMinWindowWidth && !teamPanelHidden {
-                    Hairline(vertical: true)
-                    TeamActivityPanel(router: model.router)
-                        .frame(width: 264)
-                }
             }
         }
         .background(MeepleTheme.window)

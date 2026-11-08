@@ -31,9 +31,14 @@ final class WindowChrome: ObservableObject {
         }
     }
 
+    /// Points left clear at the top for the window buttons when they're drawn, and a smaller breathing
+    /// space in fullscreen. Zero was wrong: with no inset the search field sat flush against the top edge,
+    /// which read as clipped rather than roomy.
+    private static let windowedInset: CGFloat = 52
+    private static let fullscreenInset: CGFloat = 16
+
     private func apply(_ window: NSWindow) {
-        // Fullscreen draws no window buttons, so nothing needs clearing.
-        let inset: CGFloat = window.styleMask.contains(.fullScreen) ? 0 : 52
+        let inset = window.styleMask.contains(.fullScreen) ? Self.fullscreenInset : Self.windowedInset
         if inset != topInset { topInset = inset }
     }
 }

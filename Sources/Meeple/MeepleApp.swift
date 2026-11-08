@@ -30,7 +30,6 @@ struct MeepleApp: App {
         _host = StateObject(wrappedValue: BackgroundHost(model: core))
     }
 
-    @AppStorage("meeple.teamPanelHidden") private var teamPanelHidden = false
 
     var body: some Scene {
         // One main window. Closing it leaves Meeple running in the menu bar.
@@ -64,7 +63,6 @@ struct MeepleApp: App {
                 SearchMenuItem()
                 ActivityLogMenuItem()
                 RoutinesMenuItem()
-                Button(teamPanelHidden ? "Show Team Activity" : "Hide Team Activity") { teamPanelHidden.toggle() }
                     .keyboardShortcut("t", modifiers: [.command, .option])
                 Divider()
                 Button("Export Bot…") {
