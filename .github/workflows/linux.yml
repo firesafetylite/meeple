@@ -1,0 +1,35 @@
+name: Linux core
+
+# Proves the core builds and tests on Linux. Deliberately does not try to build the app or the UI: those need
+# AppKit and SwiftUI, which do not exist here, and pretending otherwise would make this workflow useless.
+on:
+  push:
+    paths: ['Sources/MeepleCore/**', 'Tests/MeepleCoreTests/**', 'linux/**', '.github/workflows/linux.yml']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.0-jammy
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the Linux manifest
+        run: cp linux/Package.swift.linux Package.swift
+
+      - name: Drop the macOS dependency pins
+        run: |
+          python3 - <<'PY'
+          import json, os
+          if os.path.exists('Package.resolved'):
+              d = json.load(open('Package.resolved'))
+              d['pins'] = [p for p in d.get('pins', []) if p.get('identity', '') in ('swift-sdk', 'swift-system')]
+              json.dump(d, open('Package.resolved', 'w'), indent=2)
+          PY
+
+      - name: Build the core
+        run: swift build 2>&1 | tail -60
+
+      - name: Test the core
+        run: swift test --parallel 2>&1 | tail -60
