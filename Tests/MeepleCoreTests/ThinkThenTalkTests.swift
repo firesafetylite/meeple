@@ -706,9 +706,9 @@ final class ToolCallDisplayTests: XCTestCase {
         let p = PhaseProvider { _, _, _ in "x" }
         let app = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
         XCTAssertEqual(app.settings.toolCallDisplay, .show)
-        try app.setToolCallDisplay(.collapsed)
+        try app.setToolCallDisplay(.hidden)
         let again = AppModel(storage: try MeepleStorage(root: root), secrets: InMemorySecretStore()) { _, _ in p }
-        XCTAssertEqual(again.settings.toolCallDisplay, .collapsed)
+        XCTAssertEqual(again.settings.toolCallDisplay, .hidden)
     }
 
     var routine: [ChatMessage] {
@@ -723,14 +723,6 @@ final class ToolCallDisplayTests: XCTestCase {
         XCTAssertEqual(out.count, 3)
         guard case .tools(_, let steps, let open) = out[1] else { return XCTFail() }
         XCTAssertEqual(steps.count, 2); XCTAssertTrue(open)
-    }
-
-    func testCollapsedKeepsOnlyTheGroupLine() {
-        let out = items(.collapsed, routine)
-        XCTAssertEqual(out.count, 3)
-        guard case .tools(_, let steps, let open) = out[1] else { return XCTFail() }
-        XCTAssertEqual(steps.count, 2, "for the Used N tools count")
-        XCTAssertFalse(open, "no step details")
     }
 
     func testHiddenRemovesRoutineToolsButKeepsTheConversation() {

@@ -144,17 +144,22 @@ public struct ToolStep: Identifiable, Equatable {
 public enum ToolCallDisplay: String, Codable, CaseIterable, Sendable {
     /// Every step, as before.
     case show
-    /// Just the "Used N tools" line; it doesn't open.
-    case collapsed
     /// No routine tool rows. Approvals, failed steps and notices still show.
     case hidden
 
     public var title: String {
         switch self {
         case .show: return "Show"
-        case .collapsed: return "Collapsed"
         case .hidden: return "Hidden"
         }
+    }
+
+    /// "Collapsed" was a third option that only drew one line and couldn't be opened; it sat between the two
+    /// useful choices without adding one. A saved setting of "collapsed" now reads as "show", which is the
+    /// closest of the two remaining behaviours (the steps are still there, and still openable).
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ToolCallDisplay(rawValue: raw) ?? .show
     }
 }
 
@@ -166,7 +171,6 @@ public enum ToolRows {
         guard !steps.isEmpty else { return nil }
         switch display {
         case .show: return (steps, true)
-        case .collapsed: return (steps, false)
         case .hidden:
             let failed = steps.filter(\.failed)
             return failed.isEmpty ? nil : (failed, true)

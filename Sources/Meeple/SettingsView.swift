@@ -34,7 +34,7 @@ struct SettingsView: View {
                     ForEach(ToolCallDisplay.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text("Collapsed shows one \"Used N tools\" line. Hidden hides routine tool activity; approvals and problems always show. The Activity Log (⇧⌘L) records everything.")
+                Text("Hidden hides routine tool activity; approvals and problems always show. The Activity Log (⇧⌘L) records everything.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("API key") {

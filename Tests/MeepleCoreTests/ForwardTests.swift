@@ -164,7 +164,7 @@ final class ForwardTests: XCTestCase {
         // "Show tool calls: Hidden" still shows the attachment.
         let items = ToolRows.group(chat.messages.map { Optional($0) }, message: { $0 }, pending: [], display: .hidden) { _, _, _ in nil }
         XCTAssertTrue(items.contains { $0?.id == carriers[0].id })
-        for display in [ToolCallDisplay.show, .collapsed] {
+        for display in [ToolCallDisplay.show, .hidden] {
             let shown = ToolRows.group(chat.messages.map { Optional($0) }, message: { $0 }, pending: [], display: display) { _, _, _ in nil }
             XCTAssertTrue(shown.contains { $0?.id == carriers[0].id })
         }
