@@ -17,6 +17,19 @@ public enum CommandQuery {
         return ChatCommand.matching(trimmed).map { CommandOption(command: $0) }
     }
 
+    /// The draft with the best-matching command completed, or nil when nothing matches or the draft is
+    /// already exactly a command (in which case Return should send it, not rewrite it).
+    ///
+    /// Used by Return: typing "/co" and pressing Return completes rather than sending, so a half-typed
+    /// command can't be sent by accident.
+    public static func autoComplete(_ text: String) -> String? {
+        let matches = matches(in: text)
+        guard let first = matches.first else { return nil }
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        guard typed.caseInsensitiveCompare(first.command.usage) != .orderedSame else { return nil }
+        return complete(text, with: first.command)
+    }
+
     /// The draft with the half-typed command replaced by the full one. A trailing space is added because the
     /// useful next thing is the arguments, not more of the name.
     public static func complete(_ text: String, with command: ChatCommand) -> String {

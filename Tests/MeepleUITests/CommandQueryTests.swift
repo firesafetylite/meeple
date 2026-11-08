@@ -30,6 +30,26 @@ final class CommandQueryTests: XCTestCase {
         XCTAssertTrue(CommandQuery.matches(in: "please /compact").isEmpty)
     }
 
+    /// Return on a half-typed command completes it rather than sending.
+    func testAutoCompleteOnAPartialCommand() {
+        XCTAssertEqual(CommandQuery.autoComplete("/c"), "/compact ")
+        XCTAssertEqual(CommandQuery.autoComplete("/"), "/compact ")
+    }
+
+    /// Once the draft is exactly a command, Return should send it, not rewrite it.
+    func testAutoCompleteLeavesAFinishedCommandAlone() {
+        XCTAssertNil(CommandQuery.autoComplete("/compact"))
+        XCTAssertNil(CommandQuery.autoComplete("/compact "))
+    }
+
+    /// Ordinary text is never rewritten, so Return still sends it.
+    func testAutoCompleteIgnoresNormalText() {
+        XCTAssertNil(CommandQuery.autoComplete("hello"))
+        XCTAssertNil(CommandQuery.autoComplete(""))
+        XCTAssertNil(CommandQuery.autoComplete("/zz"))
+        XCTAssertNil(CommandQuery.autoComplete("please /compact"))
+    }
+
     func testCompletingReplacesTheFragment() {
         XCTAssertEqual(CommandQuery.complete("/co", with: .compact), "/compact ")
         XCTAssertEqual(CommandQuery.complete("/", with: .compact), "/compact ")

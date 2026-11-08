@@ -14,8 +14,10 @@ struct CommandPicker: View {
         let options = CommandQuery.matches(in: draft)
         if !options.isEmpty {
             VStack(spacing: 2) {
-                ForEach(options, id: \.command) { option in
-                    Button { draft = CommandQuery.complete(draft, with: option.command) } label: {
+                ForEach(Array(options.enumerated()), id: \.element.command) { index, option in
+                    Button {
+                        draft = CommandQuery.complete(draft, with: option.command)
+                    } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "terminal")
                                 .font(.system(size: 12))
@@ -30,6 +32,13 @@ struct CommandPicker: View {
                                     .lineLimit(1)
                             }
                             Spacer()
+                            if index == 0 {
+                                Text("Return")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(MeepleTheme.muted)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 4).fill(MeepleTheme.selection))
+                            }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)

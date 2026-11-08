@@ -281,7 +281,15 @@ struct ChatView: View {
                 .font(.system(size: MeepleFont.body))
                 .lineLimit(1...6)
                 .padding(.vertical, 4)
-                .onSubmit { chat.send() }
+                .onSubmit {
+                    // Return completes a half-typed command instead of sending it, so "/co" can't be sent
+                    // by accident. The hint on the first row of the picker says this is what Return does.
+                    if let completed = CommandQuery.autoComplete(chat.draft) {
+                        chat.draft = completed
+                    } else {
+                        chat.send()
+                    }
+                }
                 .disabled(chat.isPaused)
             if chat.isStreaming {
                 if !empty {
