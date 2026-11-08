@@ -219,10 +219,10 @@ public final class ConnectorManager: ObservableObject {
         return c
     }
 
-    /// The GitHub preset: GitHub's hosted MCP server. The user pastes their own access token.
+    /// The GitHub preset: GitHub's hosted MCP server. Its token comes from signing in, not from a field.
     @discardableResult
-    public func addGitHub(token: String?, allowedBotIDs: [UUID] = []) throws -> Connector {
-        try add(name: "GitHub", url: Self.gitHubPresetURL, token: token, allowedBotIDs: allowedBotIDs)
+    public func addGitHub(allowedBotIDs: [UUID] = []) throws -> Connector {
+        try add(name: "GitHub", url: Self.gitHubPresetURL, token: nil, allowedBotIDs: allowedBotIDs)
     }
 
     public func update(_ id: UUID, name: String, url: String) throws {

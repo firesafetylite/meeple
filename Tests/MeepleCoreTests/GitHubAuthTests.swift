@@ -45,7 +45,9 @@ final class GitHubAuthTests: XCTestCase {
         let root = try makeTempRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let manager = ConnectorManager(root: root, secrets: InMemorySecretStore())
-        let c = try manager.addGitHub(token: "old", allowedBotIDs: [])
+        let c = try manager.addGitHub(allowedBotIDs: [])
+        // A token still arrives through sign-in, so set one directly for this test.
+        try manager.setToken("old", for: c.id)
         XCTAssertFalse(manager.connector(c.id)?.needsReauth ?? true)
 
         // Simulate an expired token, then reconnecting.

@@ -43,19 +43,22 @@ private struct ConnectorRow: View {
     let connector: Connector
     @ObservedObject var manager: ConnectorManager
     @Binding var error: String?
-    @State private var newToken = ""
     @State private var expanded = false
     @State private var signingIn = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             header
             if connector.needsReauth { reauthBanner }
             else if let err = connector.lastError { errorLine(err) }
-            Divider().padding(.vertical, 8)
             disclosure
         }
-        .padding(.vertical, 10)
+        // A card, flush to the section's leading edge. It used to inherit the Form's label column, which
+        // pushed everything ~300pt right and made the whole row read as broken.
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).fill(MeepleTheme.field))
+        .overlay(RoundedRectangle(cornerRadius: MeepleMetrics.cardRadius).strokeBorder(MeepleTheme.hairline))
         .sheet(isPresented: $signingIn) {
             GitHubSignInSheet(manager: manager, connectorID: connector.id)
         }
@@ -65,17 +68,10 @@ private struct ConnectorRow: View {
     /// to a fixed-size Refresh button, which clipped it mid-word ("https://api.githubcop..."). Only the
     /// host is shown now; the full URL is in the tooltip and the disclosure.
     private var header: some View {
-        HStack(spacing: 10) {
-            Toggle("", isOn: Binding(get: { connector.enabled },
-                                     set: { v in run { try manager.setEnabled(connector.id, v) } }))
-                .toggleStyle(MeepleSwitchStyle())
-                .labelsHidden()
-                .accessibilityLabel("\(connector.name) turned on")
-                .help(connector.enabled ? "Turn \(connector.name) off" : "Turn \(connector.name) on")
-
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(connector.name)
-                    .font(.system(size: MeepleFont.field, weight: .medium))
+                    .font(.system(size: MeepleFont.field, weight: .semibold))
                     .lineLimit(1)
                 Text(host)
                     .font(.system(size: MeepleFont.caption))
@@ -86,36 +82,59 @@ private struct ConnectorRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(connector.url)
 
-            if manager.refreshing.contains(connector.id) {
-                // Say what is happening rather than swapping the button for a spinner in place.
-                HStack(spacing: 6) {
+            // One control cluster at the trailing edge: state, refresh, switch, menu. Spacing inside it is
+            // tight so it reads as a group, and the gap before it is the flexible one.
+            HStack(spacing: 8) {
+                statePill
+
+                if manager.refreshing.contains(connector.id) {
                     ProgressView().controlSize(.mini)
-                    Text("Refreshing…").font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
-                }
-            } else {
-                Button("Refresh") { Task { await manager.refresh(connector.id) } }
-                    .buttonStyle(MeepleButtonStyle())
-                    .controlSize(.small)
+                } else {
+                    Button {
+                        Task { await manager.refresh(connector.id) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(MeepleQuietButtonStyle())
                     .disabled(model.isPaused)
-                    .help("Fetch this connector's tool list again")
-            }
-            Menu {
-                if let url = URL(string: connector.url) {
-                    Button("Open in Browser") { NSWorkspace.shared.open(url) }
+                    .help("Refresh \(connector.name)'s tool list")
                 }
-                Button("Copy URL") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(connector.url, forType: .string)
+
+                Toggle("", isOn: Binding(get: { connector.enabled },
+                                         set: { v in run { try manager.setEnabled(connector.id, v) } }))
+                    .toggleStyle(MeepleSwitchStyle())
+                    .labelsHidden()
+                    .accessibilityLabel("\(connector.name) turned on")
+                    .help(connector.enabled ? "Turn \(connector.name) off" : "Turn \(connector.name) on")
+
+                Menu {
+                    if let url = URL(string: connector.url) {
+                        Button("Open in Browser") { NSWorkspace.shared.open(url) }
+                    }
+                    Button("Copy URL") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(connector.url, forType: .string)
+                    }
+                    Divider()
+                    Button("Remove Connector…", role: .destructive) { run { try manager.remove(connector.id) } }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
-                Divider()
-                Button("Remove Connector…", role: .destructive) { run { try manager.remove(connector.id) } }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 22)
+                .help("More for \(connector.name)")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 22)
-            .help("More for \(connector.name)")
+        }
+    }
+
+    /// Only shown when something is wrong: a signed-in connector says nothing, because there is nothing
+    /// to do. The action appears exactly when it's needed.
+    @ViewBuilder private var statePill: some View {
+        if connector.needsReauth || !manager.hasToken(connector.id) {
+            Button("Sign in…") { signingIn = true }
+                .buttonStyle(MeepleButtonStyle())
+                .controlSize(.small)
         }
     }
 
@@ -147,11 +166,7 @@ private struct ConnectorRow: View {
     /// "46 tools" with the token and tool list underneath, so the row is one line until you want detail.
     private var disclosure: some View {
         DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 12) {
-                tokenSection
-                toolsSection
-            }
-            .padding(.top, 10)
+            toolsSection.padding(.top, 8)
         } label: {
             Label(connector.tools.isEmpty ? "No tools yet" : "\(connector.tools.count) tool\(connector.tools.count == 1 ? "" : "s")",
                   systemImage: "wrench.and.screwdriver")
@@ -160,50 +175,15 @@ private struct ConnectorRow: View {
         }
     }
 
-    /// One field, one button. It used to read "Token / Token" because the section heading and the field
-    /// label were the same word.
-    private var tokenSection: some View {
-        let signedIn = manager.hasToken(connector.id)
-        let isGitHub = connector.url.contains("githubcopilot.com")
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: signedIn ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: MeepleFont.caption))
-                    .foregroundStyle(signedIn ? MeepleTheme.muted : MeepleTheme.danger)
-                Text(signedIn ? "Signed in" : "Not connected")
-                    .font(.system(size: MeepleFont.caption, weight: .medium))
-                    .foregroundStyle(signedIn ? MeepleTheme.muted : MeepleTheme.danger)
-                Spacer(minLength: 8)
-                if isGitHub {
-                    // Signing in is the normal path on GitHub, so it sits beside the state, not the field.
-                    Button(signedIn ? "Sign in again…" : "Sign in…") { signingIn = true }
-                        .buttonStyle(MeepleButtonStyle())
-                        .controlSize(.small)
-                }
-            }
-            HStack(spacing: 8) {
-                SecureField("", text: $newToken, prompt: Text(isGitHub ? "or paste a token" : "Paste a token"))
-                    .textFieldStyle(.roundedBorder)
-                Button("Save") {
-                    run { try manager.setToken(newToken, for: connector.id); newToken = "" }
-                }
-                .buttonStyle(MeepleButtonStyle())
-                .controlSize(.small)
-                .disabled(newToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-    }
-
     private var toolsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Tools").font(.system(size: MeepleFont.caption, weight: .semibold))
-                .foregroundStyle(MeepleTheme.muted)
             if connector.tools.isEmpty {
                 Text("Refresh to load this connector's tools.")
                     .font(.system(size: MeepleFont.caption)).foregroundStyle(MeepleTheme.muted)
             }
-            // A busy connector has 46+ tools, so the list scrolls inside the card instead of pushing the
-            // rest of Settings off the page. Clipping would hide tools with no way to reach them.
+            // A busy connector has 46+ tools, so the list scrolls inside the card rather than pushing the
+            // rest of Settings off the page. The trailing padding is for the scroller: without it the bar
+            // draws on top of the "asks first" labels.
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(connector.tools, id: \.name) { t in
@@ -211,8 +191,9 @@ private struct ConnectorRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 14)
             }
-            .frame(maxHeight: 240)
+            .frame(maxHeight: 220)
         }
     }
 
@@ -272,14 +253,8 @@ struct AddConnectorSheet: View {
                             FormRow("Name") { TextField("", text: $name, prompt: Text("e.g. Notes")).textFieldStyle(.plain).multilineTextAlignment(.trailing) }
                             FormRow("URL") { TextField("", text: $url, prompt: Text("https://…")).textFieldStyle(.plain).multilineTextAlignment(.trailing) }
                         }
-                        if github {
-                            // Signing in creates the connector, so the token field is the fallback for
-                            // people whose org blocks OAuth apps but allows PATs.
-                            FormRow("Token") {
-                                SecureField("", text: $token, prompt: Text("Personal access token"))
-                                    .textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                            }
-                        } else {
+                        if !github {
+                            // A custom MCP server has no sign-in flow, so its bearer token is the only auth.
                             FormRow("Token") {
                                 SecureField("", text: $token, prompt: Text("Optional"))
                                     .textFieldStyle(.plain).multilineTextAlignment(.trailing)
@@ -302,8 +277,16 @@ struct AddConnectorSheet: View {
                 .disabled(creating)
             }
             if let error { Text(error).foregroundStyle(MeepleTheme.danger).font(.callout).frame(maxWidth: .infinity, alignment: .leading) }
-            SheetFooter(primaryTitle: "Add", primaryDisabled: github ? token.isEmpty : (name.isEmpty || url.isEmpty),
-                        onCancel: { dismiss() }, onPrimary: add)
+            // GitHub has one path (sign in), so the footer only applies to a custom server.
+            if !github {
+                SheetFooter(primaryTitle: "Add", primaryDisabled: name.isEmpty || url.isEmpty,
+                            onCancel: { dismiss() }, onPrimary: add)
+            } else {
+                HStack {
+                    Spacer()
+                    Button("Cancel") { dismiss() }.buttonStyle(MeepleButtonStyle())
+                }
+            }
         }
         .padding(MeepleMetrics.sheetInsets)
         .frame(width: MeepleMetrics.sheetWidth)
@@ -324,7 +307,7 @@ struct AddConnectorSheet: View {
         defer { creating = false }
         do {
             let ids = model.bots.map(\.id)
-            let c = try manager.addGitHub(token: nil, allowedBotIDs: ids)
+            let c = try manager.addGitHub(allowedBotIDs: ids)
             signInTarget = c.id
         } catch let e { error = e.localizedDescription }
     }
@@ -333,8 +316,7 @@ struct AddConnectorSheet: View {
         do {
             let ids = model.bots.map(\.id)
             let t = token.isEmpty ? nil : token
-            let c = github ? try manager.addGitHub(token: t, allowedBotIDs: ids)
-                           : try manager.add(name: name, url: url, token: t, allowedBotIDs: ids)
+            let c = try manager.add(name: name, url: url, token: t, allowedBotIDs: ids)
             token = ""
             Task { await manager.refresh(c.id) }
             dismiss()

@@ -226,11 +226,11 @@ final class ConnectorTests: XCTestCase {
         XCTAssertThrowsError(try m.add(name: " ", url: "https://example.com")) { XCTAssertEqual($0 as? ConnectorError, .emptyName) }
         XCTAssertNoThrow(try m.add(name: "local", url: "http://127.0.0.1:9/mcp"))
         // Preset is only stored, never contacted here.
-        let gh = try m.addGitHub(token: nil)
+        let gh = try m.addGitHub()
         XCTAssertEqual(gh.url, "https://api.githubcopilot.com/mcp/")
         XCTAssertEqual(gh.slug, "github")
         XCTAssertFalse(m.hasToken(gh.id))
-        XCTAssertEqual(try m.addGitHub(token: nil).slug, "github-2")
+        XCTAssertEqual(try m.addGitHub().slug, "github-2")
     }
 
     // MARK: Failures and timeouts
