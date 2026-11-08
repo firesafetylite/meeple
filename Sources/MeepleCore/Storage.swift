@@ -133,6 +133,35 @@ public final class MeepleStorage: @unchecked Sendable {
         return messages
     }
 
+    /// The state of a manual /compact: which messages were folded out of the prompt, and the summary that
+    /// stands in for them. Saved next to the chat so a relaunch keeps the smaller prompt instead of quietly
+    /// putting every folded message back.
+    public struct ChatFold: Codable, Equatable, Sendable {
+        public var messageIDs: [UUID]
+        public var summary: String
+        public init(messageIDs: [UUID], summary: String) {
+            self.messageIDs = messageIDs
+            self.summary = summary
+        }
+    }
+
+    public func chatFoldFile(_ id: UUID) -> URL { botFolder(id).appendingPathComponent("chat-fold.json") }
+
+    public func loadChatFold(botID: UUID) -> ChatFold? {
+        guard let data = try? Data(contentsOf: chatFoldFile(botID)) else { return nil }
+        return try? JSONDecoder.meeple.decode(ChatFold.self, from: data)
+    }
+
+    public func saveChatFold(_ fold: ChatFold?, botID: UUID) throws {
+        let file = chatFoldFile(botID)
+        guard let fold else {
+            if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+            return
+        }
+        try fm.createDirectory(at: botFolder(botID), withIntermediateDirectories: true)
+        try JSONEncoder.meeple.encode(fold).write(to: file, options: .atomic)
+    }
+
     /// Appends new or changed messages as lines. Cheap, and safe if the app quits mid-write.
     public func appendMessages(_ messages: [ChatMessage], botID: UUID) throws {
         guard !messages.isEmpty else { return }

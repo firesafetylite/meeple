@@ -3,7 +3,7 @@ import Foundation
 /// One line in the activity history: a tool run, an approval answer or a bot-to-bot message.
 /// Never holds file contents, memory notes or full tool output; text is redacted and cut short.
 public struct ActivityEntry: Codable, Identifiable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case tool, approval, message, routine }
+    public enum Kind: String, Codable, Sendable { case tool, approval, message, routine, request }
 
     public var id: UUID
     public var date: Date

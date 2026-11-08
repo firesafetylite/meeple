@@ -99,6 +99,11 @@ public final class ChatViewModel: ObservableObject {
             loaded[i].approval?.status = .expired
         }
         self.messages = loaded
+        // Restore a manual fold: the messages are still in the transcript, they just aren't sent.
+        if let fold = storage.loadChatFold(botID: bot.id) {
+            compactedMessageIDs = Set(fold.messageIDs)
+            foldingSummary = fold.summary
+        }
         refreshSystemPrompt()
         persist()
     }
@@ -299,6 +304,10 @@ public final class ChatViewModel: ObservableObject {
     /// provider reports for this bot's model; 0 (unknown, or compaction off) sends the prompt as-is.
     public var contextWindowTokens: Int = 0
 
+    /// Token counts the provider reported for the request in flight, and the cached share of them.
+    private var requestPromptTokens: Int?
+    private var requestCachedTokens: Int?
+
     /// What the last request had to fold, for the chat to show a line about it. Nil when nothing was folded.
     @Published public private(set) var lastCompaction: ChatCompaction.Result?
 
@@ -325,12 +334,22 @@ public final class ChatViewModel: ObservableObject {
         if forced.folded > 0 {
             // Fold in place: the transcript keeps the trimmed messages behind the summary line, so nothing
             // the user can see disappears, but requestMessages() sends the trimmed set from here on.
-            compactedMessageIDs = Set(history.prefix(forced.folded).map(\.id))
+            var ids = compactedMessageIDs
+            ids.formUnion(history.prefix(forced.folded).map(\.id))
+            compactedMessageIDs = ids
             foldingSummary = forced.summary
+            saveFold()
         }
         let kept = history.count - forced.folded
         messages.append(ChatMessage(role: .assistant, content: ChatCommand.compact.reply(folded: forced.folded, kept: kept)))
         return (forced.folded, kept)
+    }
+
+    /// Writes (or clears) the fold so it survives a relaunch. Without this, /compact quietly undid itself
+    /// every time the app restarted, which is most of the time given how often the build is replaced.
+    private func saveFold() {
+        let fold = foldingSummary.map { MeepleStorage.ChatFold(messageIDs: Array(compactedMessageIDs), summary: $0) }
+        try? storage.saveChatFold(fold, botID: bot.id)
     }
 
     /// Messages the user asked to fold out of the prompt. Kept in the transcript, skipped by requestMessages.
@@ -728,6 +747,8 @@ public final class ChatViewModel: ObservableObject {
                     case .toolCalls(let more): calls += more
                     case .usage(let prompt, let cached):
                         usage?.record(promptTokens: prompt, cachedTokens: cached)
+                        requestPromptTokens = prompt
+                        requestCachedTokens = cached
                     }
                 }
             } catch is CancellationError {
@@ -742,6 +763,23 @@ public final class ChatViewModel: ObservableObject {
                 let got = (messages.first(where: { $0.id == reply.id })?.content.count ?? 0) + calls.reduce(0) { $0 + $1.arguments.count }
                 usage.record(requestCharacters: sent, replyCharacters: got)
             }
+            // One line per request: what went out, the cached share of it, and roughly what came back. This
+            // is what makes "did compacting help?" answerable from the log instead of guessed at.
+            if let log = activityLog {
+                var result = requestPromptTokens.map { "\($0) in" } ?? "no token report"
+                if let prompt = requestPromptTokens, prompt > 0 {
+                    let cached = requestCachedTokens ?? 0
+                    let share = Int((Double(cached) / Double(prompt) * 100).rounded())
+                    result += " · \(cached) cached (\(share)%)"
+                }
+                let out = messages.first(where: { $0.id == reply.id })?.content.count ?? 0
+                if out > 0 { result += " · ~\(out / ChatCompaction.charactersPerToken) out" }
+                result += " · round \(toolRounds + 1)"
+                log.record(ActivityEntry(kind: .request, botID: bot.id, botName: bot.name,
+                                         summary: "\(model) · \(calls.count) tool call(s)", result: result))
+            }
+            requestPromptTokens = nil
+            requestCachedTokens = nil
             // Interrupted: the partial reply stays in the history (it is what the bot had said so far and
             // the user has seen it), the new message is folded in, and the loop goes round again with it.
             if interruptRequested, interjections < maxInterjections {
