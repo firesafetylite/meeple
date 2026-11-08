@@ -70,6 +70,14 @@ public final class ChatViewModel: ObservableObject {
     public var activityLog: ActivityLog?
     /// Cards answered with "Always allow" (for the log).
     private var alwaysAllowedCards: Set<UUID> = []
+    /// A message arrived mid-reply and the running stream should stop at the next safe point so the bot can
+    /// read it. Set by `send`, cleared by the reply loop.
+    private var interruptRequested = false
+    /// Interjections folded into the reply being run now.
+    private var interjections = 0
+    /// How many times one reply may be interrupted before it just finishes. Keeps a fast typist from
+    /// restarting the same turn forever.
+    private let maxInterjections = 5
     /// What is already on disk, so saving only appends what changed.
     private var saved: [UUID: ChatMessage] = [:]
     /// Attachment prompt text, built once per message: a message's files never change after it is sent,
@@ -324,11 +332,14 @@ public final class ChatViewModel: ObservableObject {
 
     public func send(text: String) {
         if isStreaming {
-            // A reply is running: wait for it to finish, then go out as the next turn.
+            // A reply is running. Take the message now rather than after the turn: the stream stops at the
+            // next thing it emits (a safe point, since nothing is half-applied between chunks), the message
+            // is folded in, and the bot carries on with it in view.
             guard !isPaused else { return }
             queued.append(QueuedMessage(text: text, images: pendingImages, replyTo: replyingTo))
             pendingImages = []
             replyingTo = nil
+            interruptRequested = true
             return
         }
         guard !isPaused else {
@@ -584,8 +595,10 @@ public final class ChatViewModel: ObservableObject {
             outgoing.append(ChatMessage(role: .user, content: "[Meeple] \(reason) Don't call any tools. Reply to the user now: summarise what you found so far, say what's still missing or uncertain, and what you'd do next if they press Continue."))
             let request = ChatRequest(messages: outgoing, model: model, tools: [])
             do {
-                for try await event in provider.stream(request) {
+                streamLoop: for try await event in provider.stream(request) {
                     if Task.isCancelled || blockedStatus != nil { break }
+                    // Stop here, between chunks, rather than finishing a reply the user has moved on from.
+                    if interruptRequested { break streamLoop }
                     if case .text(let piece) = event { append(piece, to: reply.id) }
                 }
             } catch {
@@ -608,6 +621,8 @@ public final class ChatViewModel: ObservableObject {
 
     private func runReply() async {
         outgoingThisTurn = []
+        interjections = 0
+        interruptRequested = false
         // Once per reply, not once per tool round: a note the model saves mid-reply would otherwise change
         // the prompt between rounds and throw away the cached prefix. It shows up on the next reply instead.
         refreshSystemPromptIfNeeded()
@@ -656,6 +671,31 @@ public final class ChatViewModel: ObservableObject {
                 let sent = request.messages.reduce(0) { $0 + $1.content.count + ($1.toolCalls ?? []).reduce(0) { $0 + $1.arguments.count } }
                 let got = (messages.first(where: { $0.id == reply.id })?.content.count ?? 0) + calls.reduce(0) { $0 + $1.arguments.count }
                 usage.record(requestCharacters: sent, replyCharacters: got)
+            }
+            // Interrupted: the partial reply stays in the history (it is what the bot had said so far and
+            // the user has seen it), the new message is folded in, and the loop goes round again with it.
+            if interruptRequested, interjections < maxInterjections {
+                interruptRequested = false
+                interjections += 1
+                // Anything the model had already asked to run still runs: the interrupt stops the talking,
+                // not work that was already committed to.
+                if !calls.isEmpty {
+                    if let i = messages.firstIndex(where: { $0.id == reply.id }) { messages[i].toolCalls = calls }
+                    persist()
+                    for call in calls {
+                        let result = await execute(call)
+                        messages.append(ChatMessage(role: .tool, content: result, toolCallID: call.id, toolName: call.name))
+                    }
+                }
+                steerQueued()
+                persist()
+                continue
+            }
+            if interruptRequested {
+                interruptRequested = false
+                // Too many in one reply: let it finish so a fast typist can't restart it forever.
+                removeIfEmpty(reply.id)
+                break
             }
             if failed || Task.isCancelled || blockedStatus != nil || calls.isEmpty {
                 removeIfEmpty(reply.id)
