@@ -101,6 +101,29 @@ public enum Workspace {
         public var timedOut: Bool
     }
 
+    /// The commands running right now, by token, so a cancelled task can stop its process.
+    /// A command runs on a background queue and blocks in waitUntilExit(), which never hears about
+    /// Swift task cancellation on its own - this is what lets Stop actually stop it.
+    private static let runningLock = NSLock()
+    private static var running: [UUID: Process] = [:]
+
+    private static func register(_ token: UUID, _ proc: Process) {
+        runningLock.lock(); running[token] = proc; runningLock.unlock()
+    }
+    private static func unregister(_ token: UUID) {
+        runningLock.lock(); running[token] = nil; runningLock.unlock()
+    }
+    /// Ends the command for `token`, politely first.
+    private static func stopCommand(_ token: UUID) {
+        runningLock.lock(); let proc = running[token]; runningLock.unlock()
+        guard let proc, proc.isRunning else { return }
+        proc.terminate()
+        let pid = proc.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            if proc.isRunning { kill(pid, SIGKILL) }
+        }
+    }
+
     /// Runs `command` with zsh in the workspace, inside the sandbox, with a time limit.
     public static func run(command: String, workspace: URL, dataRoot: URL?, timeout: Int, sandboxed: Bool = true) async -> CommandResult {
         let fm = FileManager.default
@@ -110,7 +133,9 @@ public enum Workspace {
         let realHome = URL(fileURLWithPath: NSHomeDirectory())
         let profile = sandboxProfile(workspace: workspace, dataRoot: dataRoot, home: realHome)
         let cwd = workspace.resolvingSymlinksInPath()
-        return await withCheckedContinuation { cont in
+        let token = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
             DispatchQueue.global().async {
                 let proc = Process()
                 if sandboxed {
@@ -143,6 +168,7 @@ public enum Workspace {
                     cont.resume(returning: CommandResult(output: "Could not start: \(error.localizedDescription)", exitCode: -1, timedOut: false))
                     return
                 }
+                register(token, proc)
                 let killer = DispatchWorkItem {
                     timedOut = true
                     proc.terminate()
@@ -150,6 +176,7 @@ public enum Workspace {
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(timeout), execute: killer)
                 proc.waitUntilExit()
+                unregister(token)
                 killer.cancel()
                 pipe.fileHandleForReading.readabilityHandler = nil
                 let rest = pipe.fileHandleForReading.readDataToEndOfFile()
@@ -157,6 +184,9 @@ public enum Workspace {
                 cont.resume(returning: CommandResult(output: String(decoding: all, as: UTF8.self),
                                                      exitCode: proc.terminationStatus, timedOut: timedOut))
             }
+            }
+        } onCancel: {
+            stopCommand(token)   /* Stop: end the command now, do not wait for it */
         }
     }
 }

@@ -1055,14 +1055,11 @@ public final class ChatViewModel: ObservableObject {
                 return "Thinking set to \(level.title.lowercased()) until the user's next message. This model has no effort dial, so you are being asked in your instructions instead. "
                     + (level.promptGuidance(model: self.model) ?? "")
             }
-            /* A tool can take a long time (a build, a download). Stop should end the wait rather than
-             * looking like it did nothing until the tool happens to finish. */
-            output = try await withTaskCancellationHandler {
-                try await tool.run(arguments, context: context)
-            } onCancel: {
-                /* Nothing to unwind from here: cancelling the surrounding task is what reaches the
-                 * tool. This exists so the cancellation is delivered promptly. */
-            }
+            /* A tool can take a long time (a build, a download). Cancelling the surrounding task is
+             * what reaches it: Workspace.run() kills its command when the task is cancelled, so
+             * Stop ends the wait instead of looking dead until the command happens to finish. */
+            try Task.checkCancellation()   /* already stopped between approval and here */
+            output = try await tool.run(arguments, context: context)
         } catch {
             output = "Error: " + ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
