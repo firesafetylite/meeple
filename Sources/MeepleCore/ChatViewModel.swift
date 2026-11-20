@@ -791,6 +791,7 @@ public final class ChatViewModel: ObservableObject {
             do {
                 for try await event in provider.stream(request) {
                     if Task.isCancelled || blockedStatus != nil { break }
+                    clearRetryNotice()          /* it got through: the notice is stale */
                     switch event {
                     case .text(let piece): append(piece, to: reply.id)
                     case .toolCalls(let more): calls += more
@@ -811,6 +812,7 @@ public final class ChatViewModel: ObservableObject {
                         try? await Task.sleep(for: .seconds(Double(autoRetryCount) * 3))
                         continue
                     }
+                    clearRetryNotice()          /* the last word is the error itself */
                     record(error, into: reply.id)
                     failed = true
                 }
@@ -1026,6 +1028,12 @@ public final class ChatViewModel: ObservableObject {
                 return "Not run: " + status.notRunReason
             }
         }
+        /* The user pressed Stop while this call was being prepared: do not start it. The check above
+         * happens before approval, and an approval can wait a long time. */
+        if let status = blockedStatus {
+            logTool(call, parsed, ActivityLog.word(for: status))
+            return "Not run: " + status.notRunReason
+        }
         let output: String
         do {
             var context = ToolContext(botID: bot.id, memory: memory, filesFolder: storage.filesFolder(bot.id))
@@ -1047,7 +1055,14 @@ public final class ChatViewModel: ObservableObject {
                 return "Thinking set to \(level.title.lowercased()) until the user's next message. This model has no effort dial, so you are being asked in your instructions instead. "
                     + (level.promptGuidance(model: self.model) ?? "")
             }
-            output = try await tool.run(arguments, context: context)
+            /* A tool can take a long time (a build, a download). Stop should end the wait rather than
+             * looking like it did nothing until the tool happens to finish. */
+            output = try await withTaskCancellationHandler {
+                try await tool.run(arguments, context: context)
+            } onCancel: {
+                /* Nothing to unwind from here: cancelling the surrounding task is what reaches the
+                 * tool. This exists so the cancellation is delivered promptly. */
+            }
         } catch {
             output = "Error: " + ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
@@ -1078,7 +1093,10 @@ public final class ChatViewModel: ObservableObject {
         }
         let text = String(describing: error).lowercased()
         // Hard failures: wrong request shape, auth, or nothing there.
-        for fatal in ["401", "403", "404", "invalid api key", "unauthorized", "unknown model", "not found"] {
+        // A prompt that is too long will be exactly as long next time, so retrying only makes the
+        // user wait to read the same error.
+        for fatal in ["401", "403", "404", "invalid api key", "unauthorized", "unknown model", "not found",
+                      "context_length_exceeded", "too long", "maximum context", "reduce the length"] {
             if text.contains(fatal) { return false }
         }
         // Transient: rate limits, server errors, timeouts, dropped connections, overload.
@@ -1091,12 +1109,29 @@ public final class ChatViewModel: ObservableObject {
     }
 
     /// A quiet note in the transcript, so a retry is visible rather than looking like a stall.
+    /// Set while a retry notice is the last thing in the chat, so the next attempt replaces it instead of
+    /// adding another: a failing request used to leave one bubble per try.
+    private var retryNoticeID: UUID?
+
     private func recordRetry(_ error: Error, attempt: Int) {
         let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         let total = AppSettings.maxAutoRetries + 1
-        messages.append(ChatMessage(role: .assistant,
-                                    content: "That didn't go through (\(reason)). Retrying, attempt \(attempt + 1) of \(total)…",
-                                    kind: .notice))
+        let text = "That didn't go through (\(reason)). Retrying, attempt \(attempt + 1) of \(total)…"
+        if let id = retryNoticeID, let i = messages.firstIndex(where: { $0.id == id }) {
+            messages[i].content = text
+        } else {
+            let notice = ChatMessage(role: .assistant, content: text, kind: .notice)
+            retryNoticeID = notice.id
+            messages.append(notice)
+        }
+        persist()
+    }
+
+    /// The retry notice has served its purpose: drop it so the confirmed reply or error stands alone.
+    private func clearRetryNotice() {
+        guard let id = retryNoticeID else { return }
+        retryNoticeID = nil
+        messages.removeAll { $0.id == id }
         persist()
     }
 

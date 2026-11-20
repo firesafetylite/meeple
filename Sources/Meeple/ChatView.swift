@@ -231,7 +231,8 @@ struct ChatView: View {
                                                   quotedBot: chat.bot, mentionNames: model.bots.map(\.name),
                                                   onReact: message.isError ? nil : { chat.react(to: message.id, with: $0) },
                                                   onReply: message.isError ? nil : { chat.startReply(to: message) },
-                                                  forward: message.isError ? nil : forwardAction(for: message))
+                                                   forward: message.isError ? nil : forwardAction(for: message),
+                                                   isStreaming: chat.isStreaming)
                                 }
                             }
                             .padding(.top, index == 0 ? 0 : (prev == nil || prevIsUser == isUser ? 0 : 10))
@@ -340,6 +341,10 @@ struct MessageBubble: View {
     var onReact: ((String) -> Void)?
     var onReply: (() -> Void)?
     var forward: ForwardAction?
+    /// Whether this chat is still working. An empty bubble only shows the waiting dots while it is:
+    /// a reply that was stopped, or that failed before saying anything, must not look like it is
+    /// still thinking.
+    var isStreaming = false
 
     private var hasExtras: Bool { message.forwarded != nil || message.hasAttachments }
 
@@ -391,7 +396,11 @@ struct MessageBubble: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if !message.content.isEmpty || message.toolCalls == nil {
                         if message.content.isEmpty && !message.isError {
-                            ThinkingDots()
+                            if isStreaming {
+                                ThinkingDots()
+                            } else {
+                                Text("…").font(.system(size: MeepleFont.body)).foregroundStyle(MeepleTheme.muted)
+                            }
                         } else {
                             if message.isError {
                                 Text(message.content.isEmpty ? "…" : message.content)
